@@ -38,4 +38,39 @@ in {
       NoNewPrivileges = true;
     };
   };
+
+  # The yunirun router logs every app's requests, including apps that keep no
+  # request records of their own. This agent follows that log and delivers
+  # each line as an access of its app and slot, with the slot's credential.
+  # The binary and credentials are the ones yuniview's attach script installs;
+  # it restarts this unit when it replaces the binary. Root only to read
+  # those root-owned files and the system journal: it holds no capabilities.
+  systemd.services.yuniview-router = {
+    description = "yuniview agent for the yunirun router's request log";
+    wantedBy = [ "multi-user.target" ];
+    after = [ "yunirun-haproxy.service" "yuniview-ingest.service" ];
+    unitConfig.ConditionPathExists = "/var/lib/yuniview-sidecars/bin/agent";
+    path = [ pkgs.systemd ];
+    serviceConfig = {
+      ExecStart = builtins.concatStringsSep " " [
+        "/var/lib/yuniview-sidecars/bin/agent"
+        "-router-container yunirun-haproxy"
+        "-router-credentials /var/lib/yuniview-sidecars/credentials"
+        "-state /var/lib/yuniview-router"
+        "-socket /run/yuniview-ingest/http.sock"
+        "-endpoint http://localhost/api/agent/v1/batches"
+      ];
+      StateDirectory = "yuniview-router";
+      StateDirectoryMode = "0700";
+      Restart = "always";
+      RestartSec = 5;
+      CapabilityBoundingSet = "";
+      AmbientCapabilities = "";
+      NoNewPrivileges = true;
+      ProtectSystem = "strict";
+      ProtectHome = true;
+      PrivateTmp = true;
+      RestrictAddressFamilies = [ "AF_UNIX" ];
+    };
+  };
 }
