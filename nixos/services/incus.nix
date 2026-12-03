@@ -1,5 +1,5 @@
 # Incus service configuration
-# Provides LXC containers for personal Arch Linux environment
+# Provides LXC container runtime infrastructure
 
 { config, pkgs, ... }:
 
@@ -60,16 +60,3 @@
   # Firewall rules for Incus bridge
   networking.firewall.trustedInterfaces = [ "incusbr0" ];
 }
-
-# Note: After deployment, create the personal container:
-#
-# incus launch images:archlinux personal \
-#   --config limits.cpu=2 \
-#   --config limits.memory=2GB
-#
-# Configure static IP:
-# incus config device override personal eth0 ipv4.address=10.155.247.20
-#
-# SSH proxy (optional):
-# incus config device add personal ssh-proxy proxy \
-#   listen=tcp:127.0.0.1:2222 connect=tcp:10.155.247.20:22
