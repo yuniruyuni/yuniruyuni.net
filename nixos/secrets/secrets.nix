@@ -54,7 +54,8 @@ in
   # ホストを作り直すと変わるが、アプリのリポジトリにある暗号文は人が暗号化した
   # もので、鍵が変わると全アプリで暗号化し直しになる。
   #
-  # 対応する公開鍵: age1uar0qhs2aev0s56rh6ckp6exrt76xk7revwpqfgtkwhgu9w4nu5q9eekgs
+  # 対応する公開鍵: age1pq1uhautp3t5jwghn0szpcx2x93ftuyy3z4hxfg3vfts5ftnck9w...
+  # (PQ ハイブリッド ML-KEM-768 + X25519、2026-12-03 ローテーション)
   "yunirun-secrets-key.age".publicKeys = systems ++ admins;
 
   # PostgreSQL DB passwords (per-app: owner + app user)
