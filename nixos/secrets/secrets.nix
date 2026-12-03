@@ -12,8 +12,13 @@
 #   nix run github:ryantm/agenix -- -r
 
 let
-  # VPS SSH host key (converted to age format)
-  vps = "age1v35aw39m42una5eal8g6pfnuhm8kwc7q93c7v4zpyldfn8zjkp6sayqdkr";
+  # VPS SSH RSA-4096 ホスト鍵 (2026-12-03 移行: age X25519 → SSH RSA)
+  #
+  # 以前は Ed25519 ホスト鍵を ssh-to-age で変換した age 公開鍵を使っていた。
+  # NSA CNSA 2.0 勧告 (PP-26-4956) を受け、256 ビット楕円曲線への依存を排除
+  # するため RSA-4096 ホスト鍵の SSH 公開鍵をそのまま使う。
+  # age は ssh-rsa 公開鍵を recipient として直接扱える。
+  vps = "ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAACAQDSyCA2ntqJ3mq+flXhggtisWqeDsSdpBnNG7gkVnvishiW9J5uyrrmgB/gjS8QCiqE7vsm37H/RNZIa6bvWdybXdD+WzOeSEGUhvoC891D8EbooDuZ5mB5YVvL3RwBoj3FvHYSuf0YkWLXSMoloMvGYRLxMWxLUzZE1aLBGEJCCqxQXIpqN8kf9njoeqZs0Dv05PJ3MRLGw8hjgOmK01U2vGVpyFOBOsagDacXqpy8hv2zfyim3PQ+feYMx18NWK8jeo/Q/M4BaysoFSsQBYJ0TY5HuHU623kpSi3w3vOYnqTUBp5g5Egj3CrMC+GF1gHW7QyLj4kVVLEp56LDoS+PWQPTA8qD3PC7vvlr/qWr6bqzDhfcXlC80uivt3UjjNm+06vSa+Hi/vboH8J7RSVxt5Wd5OB4Pd2EeXpJV7bMKT7qFg0uf8JpI7xBvr1EiIGFRi6hlQlGF6d/+MdNfBPYuLv00CIDOl6nTNrs8EtUt13lECCekrHvieZJMnh6pVxr47ilRGV2ifVr/TUbs1AI/L0JmPbMkT1iS3/sl6+yuPWZrlMkOcdjQlqSkZXBp6rzB6HS/ln5noN0qpHl8J+oI9sbnCdpvCLACXhElutti49AuUr2QW3E0/syjD+6446tlIcVbKr+nMekG92uQ+NG8LECGY21bZh+sTzv6mdgxQ== root@vps";
 
   # 1Password infrastructure-admin key (disaster recovery, for rekeying when VPS changes)
   onepassword = "age1t5u8r467lwp2t5d0qjr38va4nmly3wyg5k9fwttaakmu66q4zyvqq58qav";
