@@ -24,6 +24,7 @@ locals {
     # VPS Tunnel (CNAME to main tunnel)
     yuniview = { name = "yuniview", type = "CNAME", target = "tunnel_main", proxied = true }
     n8n      = { name = "n8n", type = "CNAME", target = "tunnel_main", proxied = true }
+    shelf    = { name = "shelf", type = "CNAME", target = "tunnel_main", proxied = true }
 
     # SSH via VPS Tunnel (proxied through Cloudflare for Zero Trust access)
     ssh = { name = "ssh", type = "CNAME", target = "tunnel_main", proxied = true }
@@ -89,6 +90,21 @@ resource "cloudflare_zero_trust_tunnel_cloudflared_config" "main" {
             required  = true
             team_name = "yuniruyuni"
             aud_tag   = [cloudflare_zero_trust_access_application.apps["yuniview"].aud]
+          }
+        }
+      },
+      # shelf。試作のページを置く、本人だけが見る場所。yuniview と同じく
+      # tunnel 側でも Access を要求し、アプリ側でも署名を検証する。
+      # ポートは yunirun の割り当て (basePort 8200 から順) で、取り込んだ後に
+      # ホストの割り当てと突き合わせて確かめる。
+      {
+        hostname = "shelf.${var.zone_name}"
+        service  = "http://127.0.0.1:8280"
+        origin_request = {
+          access = {
+            required  = true
+            team_name = "yuniruyuni"
+            aud_tag   = [cloudflare_zero_trust_access_application.apps["shelf"].aud]
           }
         }
       },
