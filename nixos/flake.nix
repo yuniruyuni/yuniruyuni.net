@@ -35,16 +35,16 @@
         yunirun.nixosModules.default
         ({ pkgs, ... }: {
           # Agenix configuration
-          # RSA ホスト鍵を直接 age の identity として使う。
+          # age ネイティブ PQ (ML-KEM-768 + X25519) 鍵を identity として使う。
           #
-          # 以前は Ed25519 ホスト鍵を ssh-to-age で age 鍵に変換していたが、
-          # NSA CNSA 2.0 勧告 (PP-26-4956, 2026-12-02) を受け、256 ビット
-          # 楕円曲線への依存を排除するため RSA-4096 ホスト鍵に切り替えた。
-          # age は SSH RSA 鍵を直接 identity として扱えるので、変換は不要。
+          # 以前は Ed25519 ホスト鍵を ssh-to-age で age X25519 鍵に変換していた。
+          # NSA CNSA 2.0 勧告 (PP-26-4956, 2026-12-02) を受け、256 ビット楕円
+          # 曲線への依存を排除。age v1.3.0+ のハイブリッド PQ 鍵は古典攻撃と
+          # 量子攻撃の両方に耐性がある。
           #
-          # フル再構築時は RSA ホスト鍵を復元するか 1Password の鍵で rekey
-          # する必要がある点は以前と同じ。
-          age.identityPaths = [ "/etc/ssh/ssh_host_rsa_key" ];
+          # SSH ホスト鍵とは独立した age 固有鍵。フル再構築時はこの鍵を復元
+          # するか 1Password の鍵で rekey する必要がある。
+          age.identityPaths = [ "/etc/ssh/age-pq.key" ];
         })
 
         # Secrets configuration
