@@ -36,11 +36,11 @@
     observability.enable = true;
     observability.grafanaImage = "docker.io/grafana/grafana:13.2.5@sha256:9f7aa1e1e3246aade5792d35a738049f7f32f89cd51d1956cf426a4e86268a84";
 
-    # アラートの送り先。n8n の webhook に寄せる。
+    # アラートの送り先。alert-relay の webhook に寄せる。
     #
-    # その先 (Discord なのかメールなのか) は n8n 側で組む。通知先を変えるのに
+    # その先 (Discord) は alert-relay 側で組む。通知先を変えるのに
     # yunirun も NixOS の宣言も触らずに済む。
-    observability.alertWebhook = "http://127.0.0.1:5678/webhook/yunirun-alert";
+    observability.alertWebhook = "http://127.0.0.1:5679/webhook/yunirun-alert";
 
     # アプリ側の秘密 (secrets/<ENV_NAME>.age) を復号する鍵。
     # 公開鍵は age1uar0qhs2aev0s56rh6ckp6exrt76xk7revwpqfgtkwhgu9w4nu5q9eekgs で、
@@ -118,6 +118,10 @@
       shelf = {
         repo = "yuniruyuni/shelf";
         principal = "repo:yuniruyuni@85034901/shelf@1481731723:ref:refs/heads/main";
+      };
+      alert-relay = {
+        repo = "yuniruyuni/alert-relay";
+        principal = "repo:yuniruyuni@85034901/alert-relay@1482113053:ref:refs/heads/main";
       };
     };
   };
