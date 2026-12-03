@@ -44,6 +44,10 @@ locals {
       name   = "n8n"
       domain = "n8n.${var.zone_name}"
     }
+    shelf = {
+      name   = "shelf"
+      domain = "shelf.${var.zone_name}"
+    }
   }
 }
 

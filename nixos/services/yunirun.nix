@@ -108,6 +108,12 @@
         repo = "yuniruyuni/FighterNotes";
         principal = "repo:yuniruyuni@85034901/FighterNotes@1313852776:ref:refs/heads/main";
       };
+      # shelf。Claude が作ったページを置く、本人だけが見る棚。
+      # 保存は app.data の永続領域 (/var/lib/yunirun-data/shelf)。
+      shelf = {
+        repo = "yuniruyuni/shelf";
+        principal = "repo:yuniruyuni@85034901/shelf@1481731723:ref:refs/heads/main";
+      };
     };
   };
 }
