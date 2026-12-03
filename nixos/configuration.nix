@@ -1,7 +1,7 @@
 # NixOS VPS Configuration
 # Contabo VPS with:
 # - Podman (rootless) for n8n
-# - Incus for personal Arch Linux container
+# - Incus (container runtime; personal VM は廃止済み)
 # - cloudflared for tunnel access
 
 { config, pkgs, ... }:
