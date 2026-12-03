@@ -35,36 +35,16 @@
         yunirun.nixosModules.default
         ({ pkgs, ... }: {
           # Agenix configuration
-          # Use converted age key (generated from SSH host key via ssh-to-age)
-          age.identityPaths = [ "/var/lib/agenix/age-key.txt" ];
-
-          # Ensure age key exists (convert from SSH host key)
-          system.activationScripts.agenixKey = {
-            text = ''
-              if [ ! -f /var/lib/agenix/age-key.txt ]; then
-                mkdir -p /var/lib/agenix
-                ${pkgs.ssh-to-age}/bin/ssh-to-age -private-key < /etc/ssh/ssh_host_ed25519_key > /var/lib/agenix/age-key.txt
-                chmod 600 /var/lib/agenix/age-key.txt
-              fi
-            '';
-            deps = [ ];
-          };
-
-          # agenixInstall はこの鍵で復号するので、必ず agenixKey の後に走らせる。
+          # age ネイティブ PQ (ML-KEM-768 + X25519) 鍵を identity として使う。
           #
-          # 既定では順序制約が無く、実際に activate 上では agenixInstall が
-          # 59 行目、agenixKey が 538 行目という逆順に並んでいた。鍵が既に
-          # 存在する平常時は表面化しないが、VPS をフル再構築したときに
-          # 初回 activation で全 secret の復号に失敗し、2 回目でようやく
-          # 通るという挙動になる。DR 経路で踏むので順序を固定する。
+          # 以前は Ed25519 ホスト鍵を ssh-to-age で age X25519 鍵に変換していた。
+          # NSA CNSA 2.0 勧告 (PP-26-4956, 2026-12-02) を受け、256 ビット楕円
+          # 曲線への依存を排除。age v1.3.0+ のハイブリッド PQ 鍵は古典攻撃と
+          # 量子攻撃の両方に耐性がある。
           #
-          # なお /etc/ssh/ssh_host_ed25519_key 自体は sshd の起動時に作られる
-          # ため、本当に何も無い状態からでは初回 activation では鍵を作れない。
-          # そもそも新しく生成したホスト鍵では既存の secret を復号できない
-          # (secrets.nix の vps 受信者と一致しない) ので、フル再構築時は
-          # ホスト鍵を復元するか 1Password の鍵で rekey する必要がある。
-          # この順序修正が効くのは「ホスト鍵を復元した後の初回 switch」である。
-          system.activationScripts.agenixInstall.deps = [ "agenixKey" ];
+          # SSH ホスト鍵とは独立した age 固有鍵。フル再構築時はこの鍵を復元
+          # するか 1Password の鍵で rekey する必要がある。
+          age.identityPaths = [ "/etc/ssh/age-pq.key" ];
         })
 
         # Secrets configuration
