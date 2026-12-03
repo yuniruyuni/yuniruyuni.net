@@ -138,6 +138,20 @@
     # などで戻す。トンネルが壊れると revert PR も apply-nixos で配れない点に注意。
     openFirewall = false;
 
+    # Ed25519 ホスト鍵を退役させ、RSA-4096 のみ残す。
+    #
+    # CNSA 2.0 (PP-26-4956) は 2030 年までに楕円曲線を退役させるよう勧告している。
+    # ユーザ鍵は既に RSA-4096 へ移行済み (上の authorizedKeys.keys)。
+    # ホスト鍵も合わせる。KexAlgorithms は既に mlkem768x25519-sha256 を最優先に
+    # しており、鍵交換の PQ 対応は済んでいる。
+    #
+    # クライアント側の known_hosts に Ed25519 フィンガープリントが残っている場合、
+    # 接続時に警告が出る。ただし cloudflared 経由ではホスト鍵検証がスキップされる
+    # ため、通常の運用に影響はない。
+    hostKeys = [
+      { type = "rsa"; bits = 4096; path = "/etc/ssh/ssh_host_rsa_key"; }
+    ];
+
     settings = {
       PermitRootLogin = "no";
       PasswordAuthentication = false;
