@@ -119,7 +119,10 @@
         repo = "yuniruyuni/shelf";
         principal = "repo:yuniruyuni@85034901/shelf@1481731723:ref:refs/heads/main";
       };
-      alert-relay = {
+      # alertrelay。Grafana のアラートを Discord に中継する。
+      # アプリ名にハイフンは使えない (Linux ユーザ名・systemd unit 名に出る) ので
+      # リポジトリ名 alert-relay とは異なる。
+      alertrelay = {
         repo = "yuniruyuni/alert-relay";
         principal = "repo:yuniruyuni@85034901/alert-relay@1482113053:ref:refs/heads/main";
       };
