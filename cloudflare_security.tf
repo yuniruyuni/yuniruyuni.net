@@ -19,9 +19,9 @@ resource "cloudflare_ruleset" "fighter_rate_limits" {
     {
       ref         = "fighter_share_abuse"
       description = "Block burst DB-backed share operations"
-      # zone 全体に掛かるので、fighter のホストに絞る。絞らないと shelf の
-      # /s/ (ページと画像を一度に何十件も読む) までこの上限に掛かる。
-      expression = "(http.host eq \"fighter.${var.zone_name}\" and (starts_with(http.request.uri.path, \"/api/trpc/publishedAnalysis.create\") or starts_with(http.request.uri.path, \"/api/trpc/publishedAnalysis.delete\") or starts_with(http.request.uri.path, \"/s/\")))"
+      # zone 全体に掛かる。shelf (本人だけが見るページ置き場。Access の内側で、
+      # ページと画像を一度に何十件も読む) の /s/ はこの上限から外す。
+      expression = "(http.host ne \"shelf.${var.zone_name}\" and (starts_with(http.request.uri.path, \"/api/trpc/publishedAnalysis.create\") or starts_with(http.request.uri.path, \"/api/trpc/publishedAnalysis.delete\") or starts_with(http.request.uri.path, \"/s/\")))"
       action     = "block"
       enabled    = true
       ratelimit = {
