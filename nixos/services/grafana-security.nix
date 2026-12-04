@@ -1,6 +1,6 @@
 # Official signed datasource archives for the Go CA distrust fix (GO-2026-6809).
 # The official Grafana image fixes the server and seven bundled backends; these
-# six independently released plugins replace the remaining older Go backends.
+# five independently released plugins replace the remaining older Go backends.
 { config, lib, pkgs, ... }:
 
 let
@@ -23,12 +23,6 @@ let
       version = "13.0.6";
       url = "https://grafana.com/api/plugins/jaeger/versions/13.0.6/download?os=linux&arch=amd64";
       sha256 = "f15634bfcccc9f22e4c873efe3e9cc8126bd514b5358d0d3df1ba89380cc513f";
-    }
-    {
-      id = "loki";
-      version = "13.2.3";
-      url = "https://grafana.com/api/plugins/loki/versions/13.2.3/download?os=linux&arch=amd64";
-      sha256 = "570eaf86dd650663c594832eb675bb236d1231350016710d50ee583f479eb7c1";
     }
     {
       id = "mssql";
