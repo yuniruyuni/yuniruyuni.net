@@ -21,8 +21,9 @@
   services.github-runners.default = {
     enable = true;
 
-    # 個人アカウント単位で登録。private リポジトリにのみ使う。
-    url = "https://github.com/yuniruyuni";
+    # リポジトリ単位で登録。個人アカウントではorg APIが使えないため。
+    # 複数リポジトリに対応するには、github-runners.<name> を複数定義する。
+    url = "https://github.com/yuniruyuni/alert-relay";
 
     # agenix で管理する fine-grained PAT。
     tokenFile = config.age.secrets.github-runner-token.path;
