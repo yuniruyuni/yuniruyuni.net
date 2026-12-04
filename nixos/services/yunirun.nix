@@ -126,6 +126,27 @@
         repo = "yuniruyuni/alert-relay";
         principal = "repo:yuniruyuni@85034901/alert-relay@1482113053:ref:refs/heads/main";
       };
+      # hnsummary。Hacker News の要約を定期的に生成する。
+      hnsummary = {
+        repo = "yuniruyuni/hn-summary";
+        principal = "repo:yuniruyuni@85034901/hn-summary@1483364195:ref:refs/heads/main";
+      };
+      # calendarupdater。Google Calendar を自動更新する。
+      calendarupdater = {
+        repo = "yuniruyuni/calendar-updater";
+        principal = "repo:yuniruyuni@85034901/calendar-updater@1483368120:ref:refs/heads/main";
+      };
+      # autoshoutout。Twitch raid 検知でシャウトアウトする。
+      # リポジトリ名 auto-shoutout とは異なる。
+      autoshoutout = {
+        repo = "yuniruyuni/auto-shoutout";
+        principal = "repo:yuniruyuni@85034901/auto-shoutout@1483348328:ref:refs/heads/main";
+      };
+      # discordtranslator。Discord メッセージを翻訳する。
+      discordtranslator = {
+        repo = "yuniruyuni/discord-translator";
+        principal = "repo:yuniruyuni@85034901/discord-translator@1483369538:ref:refs/heads/main";
+      };
     };
   };
 }
