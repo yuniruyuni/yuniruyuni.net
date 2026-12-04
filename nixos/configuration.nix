@@ -1,6 +1,6 @@
 # NixOS VPS Configuration
 # Contabo VPS with:
-# - Podman (rootless) for n8n
+# - Podman (rootless) for yunirun apps
 # - Incus (container runtime; personal VM は廃止済み)
 # - cloudflared for tunnel access
 
@@ -13,7 +13,6 @@
     ./services/cloudflared.nix
     ./services/github-runner.nix
     ./services/grafana-security.nix
-    ./services/n8n.nix
     ./services/incus.nix
     ./services/incus-backup.nix
     ./services/monitoring.nix
