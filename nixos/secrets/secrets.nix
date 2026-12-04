@@ -39,9 +39,6 @@ in
   # Cloudflared tunnel token
   "cloudflared-token.age".publicKeys = systems ++ admins;
 
-  # n8n encryption key
-  "n8n-encryption-key.age".publicKeys = systems ++ admins;
-
   # Mackerel API key
   "mackerel-api-key.age".publicKeys = systems ++ admins;
 
