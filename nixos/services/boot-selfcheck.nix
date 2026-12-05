@@ -19,10 +19,11 @@
 # stale-while-revalidate により、オリジンが止まっていても 200 が返ることがある
 # (services/yunirun.nix の observability の注記)。
 #
-# 失敗したら n8n の alert webhook に送り、journal にも残して非 0 で終わる。
-# ただし n8n はこのホストの上で動いているので、ホストごと落ちた場合や n8n
-# 自身が戻っていない場合には届かない。n8n がホストを共有しているので、
-# 主たる通知経路はこのリポジトリの外で管理している外形監視で、こちらは補助である。
+# 失敗したら alert-relay の webhook (observability.alertWebhook) に送り、
+# journal にも残して非 0 で終わる。ただし alert-relay もこのホストの上で
+# yunirun のアプリとして動いているので、ホストごと落ちた場合や alert-relay
+# 自身が戻っていない場合には届かない。主たる通知経路はこのリポジトリの外で
+# 管理している外形監視で、こちらは補助である。
 #
 # 失敗が続く間は 1 時間ごとに通知が繰り返される。直すまで鳴り続けるのを
 # 意図している。
@@ -100,8 +101,8 @@ let
       log "$summary"
 
       ${lib.optionalString (cfg.observability.alertWebhook != "") ''
-        # Grafana の webhook 通知に近い形で送る。n8n 側の既存のフローが
-        # title / message を拾えるようにするため。
+        # Grafana の webhook 通知と同じ形で送る。alert-relay は alerts[] の
+        # labels / annotations を読んで Discord へ流す。
         payload="$(jq -n \
           --arg host "$(hostname)" \
           --arg summary "$summary" \
@@ -120,7 +121,7 @@ let
             -d "$payload" ${lib.escapeShellArg cfg.observability.alertWebhook} >/dev/null; then
           log "boot-selfcheck: alert sent"
         else
-          log "boot-selfcheck: WARNING could not deliver alert to webhook (n8n down?)"
+          log "boot-selfcheck: WARNING could not deliver alert to webhook (alert-relay down?)"
         fi
       ''}
       exit 1
@@ -150,7 +151,7 @@ lib.mkIf cfg.enable {
       RestrictRealtime = true;
       LockPersonality = true;
       NoNewPrivileges = true;
-      # 叩くのは HAProxy の計測口と n8n の webhook だけで、どちらも loopback。
+      # 叩くのは HAProxy の計測口と alert-relay の webhook だけで、どちらも loopback。
       IPAddressAllow = [ "localhost" ];
       IPAddressDeny = [ "any" ];
     };
