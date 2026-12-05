@@ -40,7 +40,11 @@
     #
     # その先 (Discord) は alert-relay 側で組む。通知先を変えるのに
     # yunirun も NixOS の宣言も触らずに済む。
-    observability.alertWebhook = "http://127.0.0.1:5679/webhook/yunirun-alert";
+    #
+    # 8290 は yunirun が alertrelay に割り当てた frontend (HAProxy) のポート。
+    # 割り当ては名前から導出されるので変わらない。以前書いていた 5679 は
+    # 何も listen しておらず、アラートが届いていなかった。
+    observability.alertWebhook = "http://127.0.0.1:8290/webhook/yunirun-alert";
 
     # アプリ側の秘密 (secrets/<ENV_NAME>.age) を復号する鍵。
     # 公開鍵は age1uar0qhs2aev0s56rh6ckp6exrt76xk7revwpqfgtkwhgu9w4nu5q9eekgs で、
