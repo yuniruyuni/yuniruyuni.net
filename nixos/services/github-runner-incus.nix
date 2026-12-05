@@ -36,10 +36,12 @@
 #
 # ■ 構築の作り
 #
-# パッケージと runner 本体を入れた土台の image を 1 度だけ作り (incus publish)、
+# パッケージと runner 本体を入れた土台の image を作り (incus publish)、
 # runner のコンテナはそこから起動する。パッケージの取得に数分から 10 分かかるのは
-# 土台を作るときだけで、コンテナの作り直しは起動時間で済む。土台の中身が
-# 変わると image の名前が変わり、古い土台から作ったコンテナは作り直される。
+# 土台を作るときだけで、コンテナの作り直しは起動時間で済む。
+#
+# 土台は毎週作り直し (github-runner-base-refresh)、Ubuntu の更新と最新の
+# runner を取り込む。古い土台から作ったコンテナは作り直される。
 #
 # 各段階を毎回確かめて、足りないものだけを作る。以前は「コンテナがあれば何もしない」
 # 作りで、構築の途中で失敗するとそのまま回復しなかった。
@@ -68,11 +70,6 @@ let
   forInstances = f: lib.concatStringsSep "\n" (map f instances);
 
   runnerLabels = "nixos,vps,incus";
-
-  # runner のバージョン。GitHub は古すぎる runner にジョブを割り当てないので、
-  # 更新するときはここと hash を変える。次の起動で入れ直される。
-  runnerVersion = "2.338.2";
-  runnerHash = "baebf204307bac6193480852732f0aba2ae97b6c5597c244f4d5558390147c40";
 
   # コンテナ内の runner ユーザーの uid。unit の XDG_RUNTIME_DIR に書くので固定する。
   runnerUid = 1001;
@@ -165,11 +162,22 @@ let
     usermod --add-subuids 100000-165535 --add-subgids 100000-165535 runner
     loginctl enable-linger runner
 
+    # runner 本体は、土台を作り直すたびに最新のリリースを取る。
+    # GitHub は古すぎる runner にジョブを割り当てないので、版を固定しない。
+    # 改ざんはリリースに付いている sha256 で確かめる。
+    rel=$(curl -fsSL https://api.github.com/repos/actions/runner/releases/latest)
+    ver=$(jq -r .tag_name <<<"$rel" | sed 's/^v//')
+    asset="actions-runner-linux-x64-$ver.tar.gz"
+    digest=$(jq -r --arg n "$asset" '.assets[] | select(.name == $n) | .digest' <<<"$rel" | sed 's/^sha256://')
+    if [ -z "$digest" ] || [ "$digest" = null ]; then
+      echo "runner $ver の sha256 を取れませんでした" >&2
+      exit 1
+    fi
     dir=/home/runner/runner
     mkdir -p "$dir"
     tmp=$(mktemp)
-    curl -fsSL "https://github.com/actions/runner/releases/download/v${runnerVersion}/actions-runner-linux-x64-${runnerVersion}.tar.gz" -o "$tmp"
-    echo "${runnerHash}  $tmp" | sha256sum -c -
+    curl -fsSL "https://github.com/actions/runner/releases/download/v$ver/$asset" -o "$tmp"
+    echo "$digest  $tmp" | sha256sum -c -
     tar xzf "$tmp" -C "$dir"
     rm -f "$tmp"
     chown -R runner:runner "$dir"
@@ -182,12 +190,12 @@ let
     rm -rf /var/lib/apt/lists/*
   '';
 
-  # 土台の image の名前。中身を決めるもの (パッケージ、runner の版、構築の手順) が
-  # 変わったときだけ名前が変わり、作り直される。
+  # 土台の image の名前。構築の中身 (パッケージ一覧、構築の手順) が変わると
+  # 名前が変わり、作り直される。それとは別に、毎週の refresh で作り直す。
   # スクリプトはストアのパスで比べる (パスに中身のハッシュが入っている)。
   baseImage = "github-runner-base-" + builtins.substring 0 12 (builtins.hashString "sha256"
     (builtins.unsafeDiscardStringContext (lib.concatStringsSep "\n"
-      [ packagesStamp runnerVersion runnerHash "${setupBaseScript}" "${registerScript}" ])));
+      [ packagesStamp "${setupBaseScript}" "${registerScript}" ])));
 
   setupScript = pkgs.writeShellScript "setup-github-runner-containers" ''
     set -euo pipefail
@@ -239,6 +247,8 @@ let
       # IPv6 は NAT していないので IPv4 に限る。
       incus exec "$template" -- bash -c 'echo "Acquire::ForceIPv4 \"true\";" > /etc/apt/apt.conf.d/99force-ipv4'
       incus exec "$template" -- env DEBIAN_FRONTEND=noninteractive apt-get update -qq
+      # 元の image が古くても、その時点の更新をすべて入れる。
+      incus exec "$template" -- env DEBIAN_FRONTEND=noninteractive apt-get dist-upgrade -y -qq
       incus exec "$template" -- env DEBIAN_FRONTEND=noninteractive apt-get install -y -qq ${lib.concatStringsSep " " packages}
       incus file push --mode 0755 ${registerScript} "$template/opt/register-runner.sh"
       incus file push --mode 0755 ${setupBaseScript} "$template/opt/setup-base.sh"
@@ -247,6 +257,9 @@ let
       incus publish "$template" --alias "$base"
       incus delete "$template"
     fi
+    # コンテナがどの土台から作られたかは、image の名前ではなく指紋で見る。
+    # 毎週の refresh では同じ名前のまま中身が変わるため。
+    fingerprint=$(incus image info "$base" | awk '/^Fingerprint:/ { print $2 }')
     # 古い土台の image を消す。
     for img in $(incus image list --format csv --columns l | grep -E '^github-runner-base-' || true); do
       [ "$img" = "$base" ] || incus image delete "$img"
@@ -258,8 +271,8 @@ let
 
       # 古い土台から作ったものは作り直す。
       if incus info "$c" >/dev/null 2>&1 \
-          && [ "$(incus config get "$c" user.runner-base)" != "$base" ]; then
-        echo "Recreating $c from $base"
+          && [ "$(incus config get "$c" user.runner-base)" != "$fingerprint" ]; then
+        echo "Recreating $c from $base ($fingerprint)"
         incus delete --force "$c"
       fi
       if ! incus info "$c" >/dev/null 2>&1; then
@@ -267,7 +280,7 @@ let
           --profile default \
           --profile github-runner \
           --network incusbr0 \
-          --config user.runner-base="$base"
+          --config user.runner-base="$fingerprint"
       elif ! incus info "$c" | grep -q 'Status: RUNNING'; then
         incus start "$c"
       fi
@@ -309,6 +322,38 @@ in
       RemainAfterExit = true;
       ExecStart = setupScript;
       TimeoutStartSec = "30min";
+    };
+  };
+
+  # 土台の image を毎週作り直し、Ubuntu の更新と最新の runner を取り込む。
+  #
+  # 土台を消してから構築サービスを動かし直すと、新しい土台が作られ、
+  # 古い土台から作ったコンテナが作り直される。土台の構築に失敗したときは、
+  # 既存のコンテナが古い中身のまま動き続け、次の構築でやり直す。
+  # コンテナを作り直すと、そのとき走っているジョブは止まるので、夜中に行う。
+  systemd.services.github-runner-base-refresh = {
+    description = "Rebuild the GitHub Actions runner base image";
+    after = [ "incus.service" ];
+    requires = [ "incus.service" ];
+    serviceConfig = {
+      Type = "oneshot";
+      TimeoutStartSec = "45min";
+      ExecStart = pkgs.writeShellScript "github-runner-base-refresh" ''
+        set -euo pipefail
+        export PATH=${lib.makeBinPath [ pkgs.incus-lts pkgs.systemd ]}
+        incus image delete ${baseImage} || true
+        systemctl restart github-runner-container.service
+      '';
+    };
+  };
+
+  systemd.timers.github-runner-base-refresh = {
+    description = "Weekly rebuild of the GitHub Actions runner base image";
+    wantedBy = [ "timers.target" ];
+    timerConfig = {
+      OnCalendar = "Mon *-*-* 04:00:00";
+      RandomizedDelaySec = "30min";
+      Persistent = true;
     };
   };
 
