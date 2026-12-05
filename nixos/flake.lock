@@ -50,11 +50,11 @@
         ]
       },
       "locked": {
-        "lastModified": 1796444065,
-        "narHash": "sha256-GZruln6zH8D2yW6pKReSm1HO4/IzH7/+TsByrQjOeMM=",
+        "lastModified": 1796462048,
+        "narHash": "sha256-4KymlNrAqdO+LdiWdNpBauGaEBXrLBVNv8bst8/7jYE=",
         "owner": "yuniruyuni",
         "repo": "yunirun",
-        "rev": "54a374221d68e21dae839691af3e5ed680c7af32",
+        "rev": "53ad24d7fdfd039ceb2eafacb2fe366b433ecb36",
         "type": "github"
       },
       "original": {
