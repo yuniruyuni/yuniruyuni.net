@@ -5,10 +5,18 @@
 #
 # ■ 構成
 #
-# コンテナ: Ubuntu 24.04。ホストの systemd サービスが incus exec で構築する
-# ジョブ: runner ユーザー (非 root) で動く。コンテナビルドは rootless podman
+# runner 1 つにつき Incus コンテナ 1 つ (Ubuntu 24.04)。ホストの systemd
+# サービスが incus exec で構築する。
+# ジョブ: コンテナ内の runner ユーザー (非 root) で動く。コンテナビルドは rootless podman
 # runner: エフェメラル (ジョブ 1 つごとに登録し直す)
 # コンテナ自体: 永続
+#
+# ■ runner ごとにコンテナを分ける理由
+#
+# runner は 1 プロセスで 1 ジョブしか受けないので、並行させたい数だけ置く。
+# 同じコンテナに Unix ユーザーを分けて置くだけだと、同時に走るジョブ同士が
+# /proc のプロセス引数、共有の /tmp、同じ netns のポートを通じて互いを覗ける。
+# コンテナを分ければ、ジョブ同士はホストからと同じだけ離れる。
 #
 # ■ rootless にする理由
 #
@@ -34,15 +42,24 @@
 { config, pkgs, lib, ... }:
 
 let
-  containerName = "github-runner";
   tokenHostPath = config.age.secrets.github-runner-token.path;
   tokenContainerPath = "/secrets/github-runner-token";
 
-  # self-hosted runner を使うリポジトリ。
+  # self-hosted runner を使うリポジトリと、同時に動かすジョブの数。
   # alert-relay の CI は ubuntu-latest で動くので登録しない。
   repos = {
-    image-templater = "yuniruyuni/image-templater";
+    image-templater = { repo = "yuniruyuni/image-templater"; count = 3; };
   };
+
+  # runner 1 つごとの情報。container はそのまま runner の名前にもなる。
+  instances = lib.concatLists (lib.mapAttrsToList (name: r:
+    map (n: rec {
+      inherit (r) repo;
+      id = "${name}-${toString n}";
+      container = "github-runner-${id}";
+    }) (lib.range 1 r.count)) repos);
+
+  forInstances = f: lib.concatStringsSep "\n" (map f instances);
 
   runnerLabels = "nixos,vps,incus";
 
@@ -51,8 +68,13 @@ let
   runnerVersion = "2.338.2";
   runnerHash = "baebf204307bac6193480852732f0aba2ae97b6c5597c244f4d5558390147c40";
 
-  # runner ユーザーの uid。unit の XDG_RUNTIME_DIR に書くので固定する。
+  # コンテナ内の runner ユーザーの uid。unit の XDG_RUNTIME_DIR に書くので固定する。
   runnerUid = 1001;
+
+  # コンテナ 1 つあたりの上限。全 runner が同時に重いビルドをしても、
+  # ホストのアプリが押し出されないように合計で収める (VPS は 6 コア / 15GB)。
+  cpuLimit = "2";
+  memoryLimit = "3GB";
 
   # unzip は oven-sh/setup-bun などの setup 系 action が、取ってきた zip を
   # 展開するのに使う。Ubuntu のコンテナ image には入っていない。
@@ -63,15 +85,15 @@ let
   # パッケージ一覧が変わったときだけ入れ直すための印。
   packagesStamp = builtins.hashString "sha256" (lib.concatStringsSep " " packages);
 
-  # runner 1 つ分の登録。root で動く。
+  # runner の登録。root で動く。
   #
-  # 引数: リポジトリ (owner/name)、runner 名、作業ディレクトリ
+  # 引数: リポジトリ (owner/name)、runner 名
   registerScript = pkgs.writeText "register-runner.sh" ''
     #!/bin/bash
     set -euo pipefail
     repo="$1"
     name="$2"
-    dir="$3"
+    dir=/home/runner/runner
 
     # PAT は引数に載せない (/proc/*/cmdline はコンテナ内の誰でも読める)。
     # printf は bash の組み込みなので、ヘッダはプロセス置換の中だけを通る。
@@ -89,28 +111,28 @@ let
     runuser -u runner -- env HOME=/home/runner ./config.sh \
       --url "https://github.com/$repo" \
       --token "$reg" \
-      --name "${containerName}-$name" \
+      --name "$name" \
       --labels ${runnerLabels} \
       --ephemeral \
       --replace \
       --unattended
   '';
 
-  runnerUnit = name: repo: pkgs.writeText "github-runner-${name}.service" ''
+  runnerUnit = x: pkgs.writeText "github-runner.service" ''
     [Unit]
-    Description=GitHub Actions Runner (${name})
+    Description=GitHub Actions Runner (${x.id})
     After=network-online.target user@${toString runnerUid}.service
     Wants=network-online.target user@${toString runnerUid}.service
 
     [Service]
     Type=simple
     User=runner
-    WorkingDirectory=/home/runner/runners/${name}
+    WorkingDirectory=/home/runner/runner
     # rootless podman が使う。runner ユーザーの linger で作られる。
     Environment=XDG_RUNTIME_DIR=/run/user/${toString runnerUid}
     # + で root として動かす。PAT を読めるのは root だけ。
-    ExecStartPre=+/opt/register-runner.sh ${repo} ${name} /home/runner/runners/${name}
-    ExecStart=/home/runner/runners/${name}/run.sh
+    ExecStartPre=+/opt/register-runner.sh ${x.repo} ${x.container}
+    ExecStart=/home/runner/runner/run.sh
     Restart=always
     RestartSec=5
 
@@ -119,7 +141,7 @@ let
   '';
 
   # コンテナ内で root として実行する。何度実行しても同じ状態になる。
-  setupRunnersScript = pkgs.writeText "setup-runners.sh" ''
+  setupRunnerScript = pkgs.writeText "setup-runner.sh" ''
     #!/bin/bash
     set -euo pipefail
 
@@ -135,11 +157,7 @@ let
     fi
     loginctl enable-linger runner
 
-    # 以前の手作業で置いた PAT のコピー。runner から読めてしまうので消す。
-    rm -rf /home/runner/.secrets
-
-    ${lib.concatStringsSep "\n" (lib.mapAttrsToList (name: _: ''
-    dir=/home/runner/runners/${name}
+    dir=/home/runner/runner
     mkdir -p "$dir"
     if [ "$(cat "$dir/.yunirun-version" 2>/dev/null)" != "${runnerVersion}" ]; then
       tmp=$(mktemp)
@@ -150,53 +168,15 @@ let
       echo "${runnerVersion}" > "$dir/.yunirun-version"
     fi
     chown -R runner:runner "$dir"
-    '') repos)}
-
-    # 宣言から外れた runner を止めて消す。
-    declared="${lib.concatStringsSep " " (map (n: "github-runner-${n}.service") (lib.attrNames repos))}"
-    for unit in /etc/systemd/system/github-runner-*.service; do
-      [ -e "$unit" ] || continue
-      base=$(basename "$unit")
-      case " $declared " in
-        *" $base "*) ;;
-        *)
-          systemctl disable --now "$base" || true
-          rm -f "$unit"
-          ;;
-      esac
-    done
-    # 宣言から外した runner の作業ディレクトリ。unit を手で消した場合にも残らないようにする。
-    for d in /home/runner/runners/*; do
-      [ -d "$d" ] || continue
-      case " $declared " in
-        *" github-runner-$(basename "$d").service "*) ;;
-        *) rm -rf "$d" ;;
-      esac
-    done
 
     systemctl daemon-reload
-    ${lib.concatStringsSep "\n" (lib.mapAttrsToList (name: _: ''
-    systemctl enable github-runner-${name}.service
-    systemctl restart github-runner-${name}.service
-    '') repos)}
+    systemctl enable github-runner.service
+    systemctl restart github-runner.service
   '';
 
-  healthCheckScript = pkgs.writeText "health-check.sh" ''
-    #!/bin/bash
-    failed=0
-    ${lib.concatStringsSep "\n" (lib.mapAttrsToList (name: _: ''
-    if ! systemctl is-active --quiet github-runner-${name}.service; then
-      echo "github-runner-${name} is not active"
-      failed=1
-    fi
-    '') repos)}
-    exit $failed
-  '';
-
-  setupScript = pkgs.writeShellScript "setup-github-runner-container" ''
+  setupScript = pkgs.writeShellScript "setup-github-runner-containers" ''
     set -euo pipefail
-    export PATH=${lib.makeBinPath [ pkgs.incus-lts pkgs.coreutils pkgs.gnugrep ]}
-    c=${containerName}
+    export PATH=${lib.makeBinPath [ pkgs.incus-lts pkgs.coreutils pkgs.gnugrep pkgs.gawk ]}
 
     if ! incus profile show github-runner >/dev/null 2>&1; then
       incus profile create github-runner
@@ -207,65 +187,76 @@ let
     incus profile unset github-runner security.syscalls.intercept.setxattr || true
     incus profile set github-runner \
       security.nesting=true \
-      limits.cpu=4 \
-      limits.memory=4GB
+      limits.cpu=${cpuLimit} \
+      limits.memory=${memoryLimit}
 
-    if ! incus info "$c" >/dev/null 2>&1; then
-      incus launch images:ubuntu/24.04 "$c" \
-        --profile default \
-        --profile github-runner \
-        --network incusbr0
-    elif ! incus info "$c" | grep -q 'Status: RUNNING'; then
-      incus start "$c"
-    fi
-
-    # PAT を読み取り専用で渡す。shift で所有者をコンテナの root:root に合わせる
-    # (付けないとホストの root がコンテナから nobody に見え、root でも読めない)。
-    if incus config device get "$c" github-token source >/dev/null 2>&1; then
-      incus config device set "$c" github-token readonly=true shift=true
-    else
-      incus config device add "$c" github-token disk \
-        source=${tokenHostPath} \
-        path=${tokenContainerPath} \
-        readonly=true \
-        shift=true
-    fi
-
-    # 起動直後は incus exec が "Failed to retrieve PID" で失敗することがある。
-    for i in $(seq 1 30); do
-      incus exec "$c" -- true 2>/dev/null && break
-      sleep 2
-    done
-    for i in $(seq 1 30); do
-      incus exec "$c" -- getent hosts archive.ubuntu.com >/dev/null 2>&1 && break
-      sleep 2
+    # 宣言から外れた runner のコンテナを消す (以前の 1 台構成の github-runner を含む)。
+    declared="${lib.concatMapStringsSep " " (x: x.container) instances}"
+    for c in $(incus list --format csv --columns n | grep -E '^github-runner' || true); do
+      case " $declared " in
+        *" $c "*) ;;
+        *) echo "Removing undeclared container $c"; incus delete --force "$c" ;;
+      esac
     done
 
-    stamp=/var/lib/yuniruyuni-runner/packages-${packagesStamp}
-    if ! incus exec "$c" -- test -f "$stamp"; then
-      # IPv6 は NAT していないので IPv4 に限る。
-      incus exec "$c" -- bash -c 'echo "Acquire::ForceIPv4 \"true\";" > /etc/apt/apt.conf.d/99force-ipv4'
-      incus exec "$c" -- env DEBIAN_FRONTEND=noninteractive apt-get update -qq
-      incus exec "$c" -- env DEBIAN_FRONTEND=noninteractive apt-get install -y -qq ${lib.concatStringsSep " " packages}
-      incus exec "$c" -- mkdir -p /var/lib/yuniruyuni-runner
-      incus exec "$c" -- touch "$stamp"
-    fi
+    setup() {
+      local c="$1" unit="$2"
 
-    incus file push --mode 0755 ${registerScript} "$c/opt/register-runner.sh"
-    incus file push --mode 0755 ${setupRunnersScript} "$c/opt/setup-runners.sh"
-    incus file push --mode 0755 ${healthCheckScript} "$c/opt/health-check.sh"
-    ${lib.concatStringsSep "\n" (lib.mapAttrsToList (name: repo: ''
-    incus file push --mode 0644 ${runnerUnit name repo} "$c/etc/systemd/system/github-runner-${name}.service"
-    '') repos)}
+      if ! incus info "$c" >/dev/null 2>&1; then
+        incus launch images:ubuntu/24.04 "$c" \
+          --profile default \
+          --profile github-runner \
+          --network incusbr0
+      elif ! incus info "$c" | grep -q 'Status: RUNNING'; then
+        incus start "$c"
+      fi
 
-    incus exec "$c" -- /opt/setup-runners.sh
-    echo "Container $c is ready."
+      # PAT を読み取り専用で渡す。shift で所有者をコンテナの root:root に合わせる
+      # (付けないとホストの root がコンテナから nobody に見え、root でも読めない)。
+      if incus config device get "$c" github-token source >/dev/null 2>&1; then
+        incus config device set "$c" github-token readonly=true shift=true
+      else
+        incus config device add "$c" github-token disk \
+          source=${tokenHostPath} \
+          path=${tokenContainerPath} \
+          readonly=true \
+          shift=true
+      fi
+
+      # 起動直後は incus exec が "Failed to retrieve PID" で失敗することがある。
+      for i in $(seq 1 30); do
+        incus exec "$c" -- true 2>/dev/null && break
+        sleep 2
+      done
+      for i in $(seq 1 30); do
+        incus exec "$c" -- getent hosts archive.ubuntu.com >/dev/null 2>&1 && break
+        sleep 2
+      done
+
+      local stamp=/var/lib/yuniruyuni-runner/packages-${packagesStamp}
+      if ! incus exec "$c" -- test -f "$stamp"; then
+        # IPv6 は NAT していないので IPv4 に限る。
+        incus exec "$c" -- bash -c 'echo "Acquire::ForceIPv4 \"true\";" > /etc/apt/apt.conf.d/99force-ipv4'
+        incus exec "$c" -- env DEBIAN_FRONTEND=noninteractive apt-get update -qq
+        incus exec "$c" -- env DEBIAN_FRONTEND=noninteractive apt-get install -y -qq ${lib.concatStringsSep " " packages}
+        incus exec "$c" -- mkdir -p /var/lib/yuniruyuni-runner
+        incus exec "$c" -- touch "$stamp"
+      fi
+
+      incus file push --mode 0755 ${registerScript} "$c/opt/register-runner.sh"
+      incus file push --mode 0755 ${setupRunnerScript} "$c/opt/setup-runner.sh"
+      incus file push --mode 0644 "$unit" "$c/etc/systemd/system/github-runner.service"
+      incus exec "$c" -- /opt/setup-runner.sh
+      echo "Container $c is ready."
+    }
+
+    ${forInstances (x: ''setup ${x.container} ${runnerUnit x}'')}
   '';
 
 in
 {
   systemd.services.github-runner-container = {
-    description = "GitHub Actions Runner Incus Container";
+    description = "GitHub Actions Runner Incus Containers";
     after = [ "incus.service" "network-online.target" ];
     wants = [ "network-online.target" ];
     requires = [ "incus.service" ];
@@ -275,7 +266,7 @@ in
       Type = "oneshot";
       RemainAfterExit = true;
       ExecStart = setupScript;
-      TimeoutStartSec = "15min";
+      TimeoutStartSec = "30min";
     };
   };
 
@@ -287,9 +278,16 @@ in
     serviceConfig = {
       Type = "oneshot";
       ExecStart = pkgs.writeShellScript "github-runner-healthcheck" ''
-        set -euo pipefail
+        set -uo pipefail
         export PATH=${lib.makeBinPath [ pkgs.incus-lts pkgs.coreutils ]}
-        incus exec ${containerName} -- /opt/health-check.sh
+        failed=0
+        ${forInstances (x: ''
+        if ! incus exec ${x.container} -- systemctl is-active --quiet github-runner.service; then
+          echo "${x.container}: runner is not active"
+          failed=1
+        fi
+        '')}
+        exit $failed
       '';
     };
   };
