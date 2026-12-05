@@ -11,7 +11,7 @@
     ./hardware-configuration.nix
     ./services/boot-selfcheck.nix
     ./services/cloudflared.nix
-    ./services/github-runner.nix
+    ./services/github-runner-incus.nix
     ./services/grafana-security.nix
     ./services/incus.nix
     ./services/incus-backup.nix
@@ -196,6 +196,15 @@
   boot.kernel.sysctl = {
     "net.ipv4.conf.all.send_redirects" = 0;
     "net.ipv4.conf.default.send_redirects" = 0;
+
+    # カーネル硬化: Incus コンテナからの攻撃面を縮小する。
+    #
+    # コンテナはホストカーネルを共有するため、カーネルの情報漏洩を減らし、
+    # 非特権ユーザーが使える危険な機能を制限する。
+    "kernel.kptr_restrict" = 2;              # カーネルシンボルアドレスを非公開
+    "kernel.unprivileged_bpf_disabled" = 1;  # 非特権 BPF を禁止
+    "kernel.perf_event_paranoid" = 3;        # perf イベントを非特権に禁止
+    "kernel.dmesg_restrict" = 1;             # カーネルログの非特権アクセスを禁止
   };
 
   # D-Bus は従来の dbus-daemon のまま据え置く。
