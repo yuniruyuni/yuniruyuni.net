@@ -11,7 +11,6 @@
     ./hardware-configuration.nix
     ./services/boot-selfcheck.nix
     ./services/cloudflared.nix
-    ./services/github-runner-incus.nix
     ./services/grafana-security.nix
     ./services/incus.nix
     ./services/incus-backup.nix

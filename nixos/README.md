@@ -35,7 +35,6 @@ nixos/
 ├── services/
 │   ├── boot-selfcheck.nix      # 起動後の自己点検
 │   ├── cloudflared.nix         # Cloudflare Tunnel
-│   ├── github-runner-incus.nix # Incus コンテナ内の self-hosted runner
 │   ├── grafana-security.nix
 │   ├── incus.nix               # Incus (LXC)
 │   ├── incus-backup.nix        # バックアップ共通の土台 (rclone)
@@ -165,13 +164,6 @@ OIDC で発行した短命証明書で接続できます。
 sudo journalctl -u cloudflared -f
 # シークレットが正しく復号されているか確認
 sudo cat /run/agenix/cloudflared-token
-```
-
-### self-hosted runner が動かない
-
-```bash
-sudo journalctl -u github-runner-container -f
-sudo incus exec github-runner -- journalctl -u 'github-runner-*' -f
 ```
 
 ### Flake のビルドエラー
