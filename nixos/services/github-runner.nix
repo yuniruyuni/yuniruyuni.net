@@ -17,25 +17,13 @@
 
 { config, pkgs, ... }:
 
-{
-  services.github-runners.default = {
+let
+  # 全 runner 共通の設定。リポジトリごとに url だけ変える。
+  commonRunner = {
     enable = true;
-
-    # リポジトリ単位で登録。個人アカウントではorg APIが使えないため。
-    # 複数リポジトリに対応するには、github-runners.<name> を複数定義する。
-    url = "https://github.com/yuniruyuni/alert-relay";
-
-    # agenix で管理する fine-grained PAT。
     tokenFile = config.age.secrets.github-runner-token.path;
-
-    # ジョブごとにクリーンな環境にする。
     ephemeral = true;
-
-    # 同名の runner が残っていても置き換える。
-    # エフェメラルモードでは前回の runner が de-register されずに残ることがある
-    # (プロセスが kill された場合など)。replace を入れないと再登録が 409 で失敗する。
     replace = true;
-
     extraLabels = [ "nixos" "vps" ];
 
     extraPackages = with pkgs; [
@@ -60,16 +48,22 @@
     ];
 
     extraEnvironment = {
-      # rootless podman のソケットを docker として使う。
-      # runner のサービスユーザは動的に割り当てられるため、
-      # XDG_RUNTIME_DIR を通じてソケットパスが決まる。
       DOCKER_HOST = "unix:///run/podman/podman.sock";
     };
 
     serviceOverrides = {
-      # podman ソケットへのアクセスに必要。
       SupplementaryGroups = [ "podman" ];
     };
+  };
+in
+{
+  # リポジトリ単位で登録。個人アカウントではorg APIが使えないため。
+  services.github-runners.alert-relay = commonRunner // {
+    url = "https://github.com/yuniruyuni/alert-relay";
+  };
+
+  services.github-runners.image-templater = commonRunner // {
+    url = "https://github.com/yuniruyuni/image-templater";
   };
 
   # podman のシステムソケットを有効にする。
