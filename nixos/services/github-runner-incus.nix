@@ -41,7 +41,8 @@ let
   # self-hosted runner を使うリポジトリ。
   # alert-relay の CI は ubuntu-latest で動くので登録しない。
   repos = {
-    image-templater = "yuniruyuni/image-templater";
+    # 旧名 image-templater。アプリ名にハイフンが使えないため stencil へ改名した。
+    stencil = "yuniruyuni/stencil";
   };
 
   runnerLabels = "nixos,vps,incus";
