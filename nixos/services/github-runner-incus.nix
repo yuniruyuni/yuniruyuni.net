@@ -37,7 +37,7 @@ let
   runnerLabels = "nixos,vps,incus";
 
   runnerVersion = "2.321.0";
-  runnerHash = "ba46ba7ce3a4d3f5d10bd56e3ab1f833e2f0af5c8d2d64cafc17a82a967e41bb";
+  runnerHash = "ba46ba7ce3a4d7236b16fbe44419fb453bc08f866b24f04d549ec89f1722a29e";
 
   # セットアップスクリプト: コンテナ内で実行される。
   setupRunnersScript = pkgs.writeText "setup-runners.sh" ''
