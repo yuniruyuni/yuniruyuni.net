@@ -5,7 +5,7 @@
 #
 # ■ 構成
 #
-# コンテナ: Ubuntu 24.04 (cloud-init で構築)
+# コンテナ: Ubuntu 24.04 (incus exec でセットアップ)
 # ランタイム: rootless Podman (非 root daemon、ソケット経由の特権昇格を防止)
 # runner: エフェメラルモード (ジョブごとに再登録)
 # コンテナ自体: 永続 (runner プロセスがエフェメラル)
@@ -36,123 +36,97 @@ let
 
   runnerLabels = "nixos,vps,incus";
 
-  # runner のバージョン。更新時はここを変えてコンテナを作り直す。
   runnerVersion = "2.321.0";
   runnerHash = "ba46ba7ce3a4d3f5d10bd56e3ab1f833e2f0af5c8d2d64cafc17a82a967e41bb";
 
-  # cloud-init: コンテナ初回起動時に runner + rootless Podman をセットアップ。
-  cloudInitUserData = pkgs.writeText "github-runner-cloud-init.yaml" ''
-    #cloud-config
-    package_update: true
-    packages:
-      - curl
-      - jq
-      - git
-      - build-essential
-      - podman
-      - buildah
-      - skopeo
-      - uidmap
-      - slirp4netns
-      - fuse-overlayfs
-      - ca-certificates
-      - gnupg
+  # セットアップスクリプト: コンテナ内で実行される。
+  setupRunnersScript = pkgs.writeText "setup-runners.sh" ''
+    #!/bin/bash
+    set -euo pipefail
 
-    users:
-      - name: runner
-        shell: /bin/bash
-        system: false
+    RUNNER_VERSION="${runnerVersion}"
+    RUNNER_HASH="${runnerHash}"
+    RUNNER_USER="runner"
+    RUNNER_HOME="/home/$RUNNER_USER"
 
-    write_files:
-      - path: /opt/setup-runners.sh
-        permissions: "0755"
-        content: |
-          #!/bin/bash
-          set -euo pipefail
+    # runner ユーザーを作成
+    if ! id "$RUNNER_USER" &>/dev/null; then
+      useradd -m -s /bin/bash "$RUNNER_USER"
+    fi
 
-          RUNNER_VERSION="${runnerVersion}"
-          RUNNER_HASH="${runnerHash}"
-          RUNNER_USER="runner"
-          RUNNER_HOME="/home/$RUNNER_USER"
-          TOKEN_FILE="${tokenContainerPath}"
+    # subordinate UID/GID を設定 (rootless podman に必要)
+    if ! grep -q "^$RUNNER_USER:" /etc/subuid 2>/dev/null; then
+      usermod --add-subuids 100000-165535 --add-subgids 100000-165535 "$RUNNER_USER"
+    fi
 
-          # subordinate UID/GID を設定 (rootless podman に必要)
-          if ! grep -q "^$RUNNER_USER:" /etc/subuid; then
-            usermod --add-subuids 100000-165535 --add-subgids 100000-165535 "$RUNNER_USER"
-          fi
+    # linger を有効にする (rootless podman ソケット用)
+    loginctl enable-linger "$RUNNER_USER"
 
-          # runner ユーザーの linger を有効にする (rootless podman ソケット用)
-          loginctl enable-linger "$RUNNER_USER"
+    RUNNER_UID=$(id -u "$RUNNER_USER")
 
-          RUNNER_UID=$(id -u "$RUNNER_USER")
+    ${lib.concatStringsSep "\n" (lib.mapAttrsToList (name: url: ''
+    # --- ${name} ---
+    WORK_DIR="$RUNNER_HOME/runners/${name}"
+    mkdir -p "$WORK_DIR"
 
-          ${lib.concatStringsSep "\n" (lib.mapAttrsToList (name: url: ''
-          # --- ${name} ---
-          WORK_DIR="$RUNNER_HOME/runners/${name}"
-          mkdir -p "$WORK_DIR"
+    cd "$WORK_DIR"
+    if [ ! -f "./config.sh" ]; then
+      curl -sL "https://github.com/actions/runner/releases/download/v$RUNNER_VERSION/actions-runner-linux-x64-$RUNNER_VERSION.tar.gz" -o runner.tar.gz
+      echo "$RUNNER_HASH  runner.tar.gz" | sha256sum -c -
+      tar xzf runner.tar.gz
+      rm runner.tar.gz
+    fi
 
-          cd "$WORK_DIR"
-          if [ ! -f "./config.sh" ]; then
-            curl -sL "https://github.com/actions/runner/releases/download/v$RUNNER_VERSION/actions-runner-linux-x64-$RUNNER_VERSION.tar.gz" -o runner.tar.gz
-            echo "$RUNNER_HASH  runner.tar.gz" | sha256sum -c -
-            tar xzf runner.tar.gz
-            rm runner.tar.gz
-          fi
+    chown -R "$RUNNER_USER:$RUNNER_USER" "$WORK_DIR"
 
-          chown -R "$RUNNER_USER:$RUNNER_USER" "$WORK_DIR"
+    cat > "/etc/systemd/system/github-runner-${name}.service" << UNIT
+    [Unit]
+    Description=GitHub Actions Runner (${name})
+    After=network-online.target
+    Wants=network-online.target
 
-          cat > "/etc/systemd/system/github-runner-${name}.service" << UNIT
-          [Unit]
-          Description=GitHub Actions Runner (${name})
-          After=network-online.target
-          Wants=network-online.target
+    [Service]
+    Type=simple
+    User=$RUNNER_USER
+    Environment=DOCKER_HOST=unix:///run/user/$RUNNER_UID/podman/podman.sock
+    Environment=XDG_RUNTIME_DIR=/run/user/$RUNNER_UID
+    WorkingDirectory=$WORK_DIR
+    ExecStartPre=/bin/bash -c '\
+      TOKEN=$$(cat ${tokenContainerPath}); \
+      ./config.sh \
+        --url ${url} \
+        --pat "$$TOKEN" \
+        --name "${containerName}-${name}" \
+        --labels ${runnerLabels} \
+        --ephemeral \
+        --replace \
+        --unattended'
+    ExecStart=$WORK_DIR/run.sh
+    Restart=always
+    RestartSec=5
 
-          [Service]
-          Type=simple
-          User=$RUNNER_USER
-          Environment=DOCKER_HOST=unix:///run/user/$RUNNER_UID/podman/podman.sock
-          Environment=XDG_RUNTIME_DIR=/run/user/$RUNNER_UID
-          WorkingDirectory=$WORK_DIR
-          ExecStartPre=/bin/bash -c '\
-            TOKEN=$$(cat ${tokenContainerPath}); \
-            ./config.sh \
-              --url ${url} \
-              --pat "$$TOKEN" \
-              --name "${containerName}-${name}" \
-              --labels ${runnerLabels} \
-              --ephemeral \
-              --replace \
-              --unattended'
-          ExecStart=$WORK_DIR/run.sh
-          Restart=always
-          RestartSec=5
+    [Install]
+    WantedBy=multi-user.target
+    UNIT
 
-          [Install]
-          WantedBy=multi-user.target
-          UNIT
-
-          systemctl daemon-reload
-          systemctl enable --now "github-runner-${name}.service"
-          '') repos)}
-
-      - path: /opt/health-check.sh
-        permissions: "0755"
-        content: |
-          #!/bin/bash
-          failed=0
-          ${lib.concatStringsSep "\n" (lib.mapAttrsToList (name: _: ''
-          if ! systemctl is-active --quiet "github-runner-${name}.service"; then
-            echo "github-runner-${name} is not active"
-            failed=1
-          fi
-          '') repos)}
-          exit $failed
-
-    runcmd:
-      - /opt/setup-runners.sh
+    systemctl daemon-reload
+    systemctl enable --now "github-runner-${name}.service"
+    '') repos)}
   '';
 
-  # コンテナ作成スクリプト。冪等: 既にあればスキップ。
+  healthCheckScript = pkgs.writeText "health-check.sh" ''
+    #!/bin/bash
+    failed=0
+    ${lib.concatStringsSep "\n" (lib.mapAttrsToList (name: _: ''
+    if ! systemctl is-active --quiet "github-runner-${name}.service"; then
+      echo "github-runner-${name} is not active"
+      failed=1
+    fi
+    '') repos)}
+    exit $failed
+  '';
+
+  # コンテナ作成・セットアップスクリプト。冪等。
   setupScript = pkgs.writeShellScript "setup-github-runner-container" ''
     set -euo pipefail
     export PATH=${lib.makeBinPath [ pkgs.incus-lts pkgs.coreutils pkgs.gnugrep ]}
@@ -175,9 +149,6 @@ let
       incus profile create github-runner
     fi
 
-    # security.nesting: rootless podman に必要 (ネストした namespace 作成)
-    # syscalls.intercept.mknod: コンテナビルドのデバイスノード作成
-    # syscalls.intercept.setxattr: コンテナビルドの拡張属性操作
     incus profile set github-runner \
       security.nesting=true \
       security.syscalls.intercept.mknod=true \
@@ -185,11 +156,10 @@ let
       limits.cpu=4 \
       limits.memory=4GB
 
-    # cloud-init 付きで起動
+    # コンテナを起動
     incus launch images:ubuntu/24.04 "$CONTAINER" \
       --profile default \
       --profile github-runner \
-      --config user.user-data="$(cat ${cloudInitUserData})" \
       --network incusbr0
 
     # トークンファイルを読み取り専用マウント
@@ -198,23 +168,35 @@ let
       path=${tokenContainerPath} \
       readonly=true
 
-    echo "Waiting for cloud-init to complete..."
-    for i in $(seq 1 60); do
-      if incus exec "$CONTAINER" -- cloud-init status 2>/dev/null | grep -q "done"; then
-        echo "cloud-init completed."
-        exit 0
+    echo "Waiting for container network..."
+    for i in $(seq 1 30); do
+      if incus exec "$CONTAINER" -- ping -c1 -W2 8.8.8.8 &>/dev/null; then
+        break
       fi
-      echo "  waiting... ($i/60)"
-      sleep 10
+      sleep 2
     done
 
-    echo "WARNING: cloud-init did not complete within timeout."
-    exit 1
+    echo "Installing packages..."
+    incus exec "$CONTAINER" -- apt-get update -qq
+    incus exec "$CONTAINER" -- apt-get install -y -qq \
+      curl jq git build-essential \
+      podman buildah skopeo \
+      uidmap slirp4netns fuse-overlayfs \
+      ca-certificates gnupg
+
+    echo "Setting up runners..."
+    incus file push ${setupRunnersScript} "$CONTAINER/opt/setup-runners.sh"
+    incus exec "$CONTAINER" -- chmod +x /opt/setup-runners.sh
+    incus exec "$CONTAINER" -- /opt/setup-runners.sh
+
+    incus file push ${healthCheckScript} "$CONTAINER/opt/health-check.sh"
+    incus exec "$CONTAINER" -- chmod +x /opt/health-check.sh
+
+    echo "Container $CONTAINER is ready."
   '';
 
 in
 {
-  # コンテナのセットアップサービス
   systemd.services.github-runner-container = {
     description = "GitHub Actions Runner Incus Container";
     after = [ "incus.service" "network-online.target" ];
@@ -230,7 +212,6 @@ in
     };
   };
 
-  # 定期ヘルスチェック
   systemd.services.github-runner-healthcheck = {
     description = "GitHub Actions Runner Health Check";
     after = [ "github-runner-container.service" ];
