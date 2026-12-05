@@ -126,11 +126,16 @@ let
     # 残っていると config.sh が登録を断るので消しておく。
     rm -f "$dir/.runner" "$dir/.credentials" "$dir/.credentials_rsaparams"
 
+    # 名前に毎回違う後ろ半分を付ける。コンテナを作り直した直後は、作り直す前の
+    # 同じ名前の runner のセッションが GitHub 側に数分残り、
+    # "A session for this runner already exists" で受付が始まらないため。
+    suffix=$(head -c 4 /dev/urandom | od -An -tx1 | tr -d ' \n')
+
     cd "$dir"
     runuser -u runner -- env HOME=/home/runner ./config.sh \
       --url "https://github.com/$repo" \
       --token "$reg" \
-      --name "$name" \
+      --name "$name-$suffix" \
       --labels ${runnerLabels} \
       --ephemeral \
       --replace \
