@@ -177,6 +177,8 @@ let
     done
 
     echo "Installing packages..."
+    # IPv6 が NAT されていないので IPv4 を強制する
+    incus exec "$CONTAINER" -- bash -c 'echo "Acquire::ForceIPv4 \"true\";" > /etc/apt/apt.conf.d/99force-ipv4'
     incus exec "$CONTAINER" -- apt-get update -qq
     incus exec "$CONTAINER" -- apt-get install -y -qq \
       curl jq git build-essential \
