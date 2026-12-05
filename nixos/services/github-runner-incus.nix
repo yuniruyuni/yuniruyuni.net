@@ -40,8 +40,9 @@
 # runner のコンテナはそこから起動する。パッケージの取得に数分から 10 分かかるのは
 # 土台を作るときだけで、コンテナの作り直しは起動時間で済む。
 #
-# 土台は毎週作り直し (github-runner-base-refresh)、Ubuntu の更新と最新の
-# runner を取り込む。古い土台から作ったコンテナは作り直される。
+# 土台の構築は独立したサービス (github-runner-base-build) が裏で行い、
+# デプロイを待たせない。毎週作り直して Ubuntu の更新と最新の runner を取り込み、
+# 古い土台から作ったコンテナは作り直される。
 #
 # 各段階を毎回確かめて、足りないものだけを作る。以前は「コンテナがあれば何もしない」
 # 作りで、構築の途中で失敗するとそのまま回復しなかった。
@@ -191,20 +192,17 @@ let
   '';
 
   # 土台の image の名前。構築の中身 (パッケージ一覧、構築の手順) が変わると
-  # 名前が変わり、作り直される。それとは別に、毎週の refresh で作り直す。
+  # 名前が変わり、作り直される。それとは別に、毎週同じ名前のまま作り直す。
   # スクリプトはストアのパスで比べる (パスに中身のハッシュが入っている)。
   baseImage = "github-runner-base-" + builtins.substring 0 12 (builtins.hashString "sha256"
     (builtins.unsafeDiscardStringContext (lib.concatStringsSep "\n"
       [ packagesStamp "${setupBaseScript}" "${registerScript}" ])));
 
-  setupScript = pkgs.writeShellScript "setup-github-runner-containers" ''
-    set -euo pipefail
-    export PATH=${lib.makeBinPath [ pkgs.incus-lts pkgs.coreutils pkgs.gnugrep pkgs.gawk ]}
-    base=${baseImage}
-    template=github-runner-template
+  incusPath = lib.makeBinPath [ pkgs.incus-lts pkgs.coreutils pkgs.gnugrep pkgs.gawk pkgs.systemd ];
 
-    # 起動直後は incus exec が "Failed to retrieve PID" で失敗することがあり、
-    # DNS もすぐには引けない。
+  # 起動直後は incus exec が "Failed to retrieve PID" で失敗することがあり、
+  # DNS もすぐには引けない。
+  waitReady = ''
     wait_ready() {
       local c="$1"
       for i in $(seq 1 30); do
@@ -216,6 +214,60 @@ let
         sleep 2
       done
     }
+  '';
+
+  # 土台の image を作る。
+  #
+  # パッケージの取得で数分から 30 分かかるので、デプロイを待たせないよう独立した
+  # サービスとして裏で動かす。新しい image は別名で作り、できあがってから名前を
+  # 付け替えるので、土台が無い時間はできない。作り終えたら runner のコンテナの
+  # 構築を動かし直し、新しい土台から作り直させる。
+  buildBaseScript = pkgs.writeShellScript "build-github-runner-base" ''
+    set -euo pipefail
+    export PATH=${incusPath}
+    base=${baseImage}
+    template=github-runner-template
+    ${waitReady}
+
+    incus delete --force "$template" 2>/dev/null || true
+    incus launch images:ubuntu/24.04 "$template" --profile default --network incusbr0
+    trap 'incus delete --force "$template" 2>/dev/null || true' EXIT
+    wait_ready "$template"
+    # IPv6 は NAT していないので IPv4 に限る。
+    incus exec "$template" -- bash -c 'echo "Acquire::ForceIPv4 \"true\";" > /etc/apt/apt.conf.d/99force-ipv4'
+    incus exec "$template" -- env DEBIAN_FRONTEND=noninteractive apt-get update -qq
+    # 元の image が古くても、その時点の更新をすべて入れる。
+    incus exec "$template" -- env DEBIAN_FRONTEND=noninteractive apt-get dist-upgrade -y -qq
+    incus exec "$template" -- env DEBIAN_FRONTEND=noninteractive apt-get install -y -qq ${lib.concatStringsSep " " packages}
+    incus file push --mode 0755 ${registerScript} "$template/opt/register-runner.sh"
+    incus file push --mode 0755 ${setupBaseScript} "$template/opt/setup-base.sh"
+    incus exec "$template" -- /opt/setup-base.sh
+    incus stop "$template"
+
+    old=$(incus image info "$base" 2>/dev/null | awk '/^Fingerprint:/ { print $2 }' || true)
+    incus image alias delete "$base-new" 2>/dev/null || true
+    # 圧縮しない。dir の保存先では、作るときも展開するときも圧縮が一番時間を食う。
+    incus publish "$template" --alias "$base-new" --compression none
+    incus image alias delete "$base" 2>/dev/null || true
+    incus image alias rename "$base-new" "$base"
+    if [ -n "$old" ]; then
+      incus image delete "$old" || true
+    fi
+    # 構築の中身が変わって名前が変わる前の土台を消す。
+    for img in $(incus image list --format csv --columns l | grep -E '^github-runner-base-' || true); do
+      [ "$img" = "$base" ] || incus image delete "$img"
+    done
+    echo "Base image $base is ready."
+
+    systemctl restart --no-block github-runner-container.service
+  '';
+
+  # runner のコンテナを揃える。土台から起動し、リポジトリごとの unit を置くだけ。
+  setupScript = pkgs.writeShellScript "setup-github-runner-containers" ''
+    set -euo pipefail
+    export PATH=${incusPath}
+    base=${baseImage}
+    ${waitReady}
 
     if ! incus profile show github-runner >/dev/null 2>&1; then
       incus profile create github-runner
@@ -229,43 +281,27 @@ let
       limits.cpu=${cpuLimit} \
       limits.memory=${memoryLimit}
 
-    # 宣言から外れた runner のコンテナを消す (以前の構成のもの、途中で止まった
-    # テンプレートを含む)。
-    declared="${lib.concatMapStringsSep " " (x: x.container) instances}"
+    # 宣言から外れた runner のコンテナを消す (以前の構成のもの)。
+    # 土台を作っている途中のテンプレートは消さない。
+    keep="${lib.concatMapStringsSep " " (x: x.container) instances} github-runner-template"
     for c in $(incus list --format csv --columns n | grep -E '^github-runner' || true); do
-      case " $declared " in
+      case " $keep " in
         *" $c "*) ;;
         *) echo "Removing undeclared container $c"; incus delete --force "$c" ;;
       esac
     done
 
-    # 1. 土台の image。無いときだけ作る (パッケージの取得で数分から 10 分かかる)。
+    # 土台がまだ無ければ裏で作らせて終わる。既存のコンテナはそのまま動かしておき、
+    # 土台ができたら構築サービスがここを動かし直す。
     if ! incus image info "$base" >/dev/null 2>&1; then
-      echo "Building base image $base"
-      incus launch images:ubuntu/24.04 "$template" --profile default --network incusbr0
-      wait_ready "$template"
-      # IPv6 は NAT していないので IPv4 に限る。
-      incus exec "$template" -- bash -c 'echo "Acquire::ForceIPv4 \"true\";" > /etc/apt/apt.conf.d/99force-ipv4'
-      incus exec "$template" -- env DEBIAN_FRONTEND=noninteractive apt-get update -qq
-      # 元の image が古くても、その時点の更新をすべて入れる。
-      incus exec "$template" -- env DEBIAN_FRONTEND=noninteractive apt-get dist-upgrade -y -qq
-      incus exec "$template" -- env DEBIAN_FRONTEND=noninteractive apt-get install -y -qq ${lib.concatStringsSep " " packages}
-      incus file push --mode 0755 ${registerScript} "$template/opt/register-runner.sh"
-      incus file push --mode 0755 ${setupBaseScript} "$template/opt/setup-base.sh"
-      incus exec "$template" -- /opt/setup-base.sh
-      incus stop "$template"
-      incus publish "$template" --alias "$base"
-      incus delete "$template"
+      echo "Base image $base is not built yet; building it in the background."
+      systemctl start --no-block github-runner-base-build.service
+      exit 0
     fi
     # コンテナがどの土台から作られたかは、image の名前ではなく指紋で見る。
-    # 毎週の refresh では同じ名前のまま中身が変わるため。
+    # 毎週の作り直しでは、同じ名前のまま中身が変わるため。
     fingerprint=$(incus image info "$base" | awk '/^Fingerprint:/ { print $2 }')
-    # 古い土台の image を消す。
-    for img in $(incus image list --format csv --columns l | grep -E '^github-runner-base-' || true); do
-      [ "$img" = "$base" ] || incus image delete "$img"
-    done
 
-    # 2. runner ごとのコンテナ。土台から起動し、リポジトリごとの unit を置くだけ。
     setup() {
       local c="$1" unit="$2"
 
@@ -275,14 +311,20 @@ let
         echo "Recreating $c from $base ($fingerprint)"
         incus delete --force "$c"
       fi
+      # 起動できないものも作り直す。作成の途中で止められると、中身の無い
+      # コンテナが残ることがある。
+      if incus info "$c" >/dev/null 2>&1 && ! incus info "$c" | grep -q 'Status: RUNNING'; then
+        if ! incus start "$c"; then
+          echo "Recreating broken $c"
+          incus delete --force "$c"
+        fi
+      fi
       if ! incus info "$c" >/dev/null 2>&1; then
         incus launch "$base" "$c" \
           --profile default \
           --profile github-runner \
           --network incusbr0 \
           --config user.runner-base="$fingerprint"
-      elif ! incus info "$c" | grep -q 'Status: RUNNING'; then
-        incus start "$c"
       fi
 
       # PAT を読み取り専用で渡す。shift で所有者をコンテナの root:root に合わせる
@@ -321,33 +363,31 @@ in
       Type = "oneshot";
       RemainAfterExit = true;
       ExecStart = setupScript;
-      TimeoutStartSec = "30min";
+      TimeoutStartSec = "20min";
     };
   };
 
-  # 土台の image を毎週作り直し、Ubuntu の更新と最新の runner を取り込む。
+  # 土台の image を作る。github-runner-container が土台の無いときに裏で起動し、
+  # 加えて毎週の timer で作り直して Ubuntu の更新と最新の runner を取り込む。
   #
-  # 土台を消してから構築サービスを動かし直すと、新しい土台が作られ、
-  # 古い土台から作ったコンテナが作り直される。土台の構築に失敗したときは、
-  # 既存のコンテナが古い中身のまま動き続け、次の構築でやり直す。
-  # コンテナを作り直すと、そのとき走っているジョブは止まるので、夜中に行う。
-  systemd.services.github-runner-base-refresh = {
-    description = "Rebuild the GitHub Actions runner base image";
-    after = [ "incus.service" ];
+  # 作り終えるとコンテナが新しい土台から作り直され、そのとき走っているジョブは
+  # 止まるので、毎週の作り直しは夜中に行う。構築に失敗しても、既存のコンテナは
+  # 古い中身のまま動き続ける。
+  systemd.services.github-runner-base-build = {
+    description = "Build the GitHub Actions runner base image";
+    after = [ "incus.service" "network-online.target" ];
+    wants = [ "network-online.target" ];
     requires = [ "incus.service" ];
+    # デプロイ (switch) で動かし直さない。何十分もかかるので、デプロイを待たせない。
+    restartIfChanged = false;
     serviceConfig = {
       Type = "oneshot";
-      TimeoutStartSec = "45min";
-      ExecStart = pkgs.writeShellScript "github-runner-base-refresh" ''
-        set -euo pipefail
-        export PATH=${lib.makeBinPath [ pkgs.incus-lts pkgs.systemd ]}
-        incus image delete ${baseImage} || true
-        systemctl restart github-runner-container.service
-      '';
+      ExecStart = buildBaseScript;
+      TimeoutStartSec = "2h";
     };
   };
 
-  systemd.timers.github-runner-base-refresh = {
+  systemd.timers.github-runner-base-build = {
     description = "Weekly rebuild of the GitHub Actions runner base image";
     wantedBy = [ "timers.target" ];
     timerConfig = {
@@ -376,15 +416,6 @@ in
         '')}
         exit $failed
       '';
-    };
-  };
-
-  systemd.timers.github-runner-healthcheck = {
-    description = "Periodic health check for GitHub Actions runners";
-    wantedBy = [ "timers.target" ];
-    timerConfig = {
-      OnCalendar = "*:0/15";
-      Persistent = true;
     };
   };
 }
