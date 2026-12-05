@@ -8,16 +8,18 @@ Contabo VPS の NixOS 設定ファイル。GitHub Actions で自動デプロイ�
 ┌─────────────────────────────────────────────────────────────┐
 │                   NixOS Host (Declarative)                  │
 │                                                             │
-│  ┌─────────────────┐  ┌─────────────────┐                  │
-│  │  Podman (n8n)   │  │  Incus (LXC)    │                  │
-│  │  - rootless     │  │  - Arch Linux   │                  │
-│  │  - docker互換   │  │  - 個人開発環境  │                  │
-│  └─────────────────┘  └─────────────────┘                  │
+│  ┌──────────────────────┐  ┌──────────────────────┐        │
+│  │  yunirun             │  │  Incus (LXC)         │        │
+│  │  - アプリごとの       │  │  - GitHub Actions    │        │
+│  │    rootless podman   │  │    runner (Ubuntu)   │        │
+│  │  - HAProxy           │  │  - rootless podman   │        │
+│  │  - Grafana 等の監視   │  │                      │        │
+│  └──────────────────────┘  └──────────────────────┘        │
 │                                                             │
-│  ┌─────────────────┐                                       │
-│  │  cloudflared    │                                       │
-│  │  - Tunnel       │                                       │
-│  └─────────────────┘                                       │
+│  ┌──────────────────────┐                                  │
+│  │  cloudflared         │                                  │
+│  │  - Tunnel            │                                  │
+│  └──────────────────────┘                                  │
 └─────────────────────────────────────────────────────────────┘
 ```
 
@@ -25,19 +27,28 @@ Contabo VPS の NixOS 設定ファイル。GitHub Actions で自動デプロイ�
 
 ```
 nixos/
-├── flake.nix                 # Nix Flakes エントリーポイント
-├── flake.lock                # 依存関係のロックファイル
-├── configuration.nix         # メイン設定
+├── flake.nix                  # Nix Flakes エントリーポイント
+├── flake.lock                 # 依存関係のロックファイル
+├── configuration.nix          # メイン設定
 ├── hardware-configuration.nix # ハードウェア設定（VPS固有）
-├── secrets.nix               # agenix シークレット設定
+├── secrets.nix                # agenix シークレット設定
 ├── services/
-│   ├── cloudflared.nix       # Cloudflare Tunnel
-│   ├── n8n.nix               # n8n (Podman)
-│   └── incus.nix             # Incus (LXC)
+│   ├── boot-selfcheck.nix      # 起動後の自己点検
+│   ├── cloudflared.nix         # Cloudflare Tunnel
+│   ├── github-runner-incus.nix # Incus コンテナ内の self-hosted runner
+│   ├── grafana-security.nix
+│   ├── incus.nix               # Incus (LXC)
+│   ├── incus-backup.nix        # バックアップ共通の土台 (rclone)
+│   ├── monitoring.nix
+│   ├── opkssh.nix              # CI からの短命 SSH 証明書
+│   ├── podman-secrets.nix
+│   ├── postgresql-backup.nix   # DB を Google Drive へ
+│   ├── swap.nix
+│   ├── yunirun.nix             # アプリの配置
+│   └── yuniview-ingest.nix
 └── secrets/
-    ├── secrets.nix           # age 公開鍵定義
-    ├── cloudflared-token.age # cloudflared トークン（暗号化済み）
-    └── n8n-encryption-key.age # n8n 暗号化キー（暗号化済み）
+    ├── secrets.nix            # age 公開鍵定義
+    └── *.age                  # 暗号化済みの秘密
 ```
 
 ## 自動デプロイ
@@ -156,12 +167,11 @@ sudo journalctl -u cloudflared -f
 sudo cat /run/agenix/cloudflared-token
 ```
 
-### n8n が起動しない
+### self-hosted runner が動かない
 
 ```bash
-sudo journalctl -u podman-n8n -f
-# agenix サービスの状態確認
-sudo systemctl status agenix
+sudo journalctl -u github-runner-container -f
+sudo incus exec github-runner -- journalctl -u 'github-runner-*' -f
 ```
 
 ### Flake のビルドエラー

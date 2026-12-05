@@ -105,7 +105,7 @@ jobs:
 
           # Avoid unrelated failed units or a timed backup colliding with the
           # activation while PostgreSQL is being restarted.
-          systemctl reset-failed podman-n8n.service postgresql-backup.service || true
+          systemctl reset-failed postgresql-backup.service || true
           systemctl stop postgresql-backup.timer postgresql-backup.service || true
 
           # Backup current configuration
@@ -219,6 +219,5 @@ jobs:
 
           echo "=== Service Status ==="
           sudo systemctl is-active cloudflared || echo "cloudflared: not active"
-          sudo systemctl is-active podman-n8n || echo "podman-n8n: not active"
-          sudo podman ps --filter name=n8n --format "{{.Image}} {{.Status}}"
+          sudo systemctl is-active yunirun-haproxy || echo "yunirun-haproxy: not active"
           '
