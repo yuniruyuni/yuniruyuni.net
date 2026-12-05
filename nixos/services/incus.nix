@@ -40,7 +40,7 @@
   networking.nat = {
     enable = true;
     internalInterfaces = [ "incusbr0" ];
-    externalInterface = "eth0";  # Adjust if different
+    externalInterface = "ens18";
   };
 
   # DNS/DHCP for containers (dnsmasq)
