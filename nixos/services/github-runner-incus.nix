@@ -126,11 +126,16 @@ let
     # 残っていると config.sh が登録を断るので消しておく。
     rm -f "$dir/.runner" "$dir/.credentials" "$dir/.credentials_rsaparams"
 
+    # 名前に毎回違う後ろ半分を付ける。コンテナを作り直した直後は、作り直す前の
+    # 同じ名前の runner のセッションが GitHub 側に数分残り、
+    # "A session for this runner already exists" で受付が始まらないため。
+    suffix=$(head -c 4 /dev/urandom | od -An -tx1 | tr -d ' \n')
+
     cd "$dir"
     runuser -u runner -- env HOME=/home/runner ./config.sh \
       --url "https://github.com/$repo" \
       --token "$reg" \
-      --name "$name" \
+      --name "$name-$suffix" \
       --labels ${runnerLabels} \
       --ephemeral \
       --replace \
@@ -294,10 +299,14 @@ let
     fi
     # root の置き場をこの保存先にする。default プロファイルの root より後に
     # 適用されるので、こちらが勝つ。
+    #
+    # 別の保存先に置いたコンテナがこのプロファイルを使っていると、Incus は
+    # そのコンテナを更新できないと言って失敗を返す (プロファイルの変更自体は
+    # 保存される)。そうしたコンテナは下で作り直されるので、ここでは止まらない。
     if incus profile device get github-runner root pool >/dev/null 2>&1; then
-      incus profile device set github-runner root pool=${storagePool}
+      incus profile device set github-runner root pool=${storagePool} || true
     else
-      incus profile device add github-runner root disk path=/ pool=${storagePool}
+      incus profile device add github-runner root disk path=/ pool=${storagePool} || true
     fi
 
     # 宣言から外れた runner のコンテナを消す (以前の構成のもの)。
@@ -344,6 +353,7 @@ let
         incus launch "$base" "$c" \
           --profile default \
           --profile github-runner \
+          --storage ${storagePool} \
           --network incusbr0 \
           --config user.runner-base="$mark"
       fi
