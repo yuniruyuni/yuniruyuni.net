@@ -74,6 +74,16 @@ let
       log "==> haproxy backends"
       if metrics="$(curl -fsS --max-time 10 ${lib.escapeShellArg haproxyMetrics})"; then
         for app in ${lib.escapeShellArgs apps}; do
+          # server: false のアプリ (定期実行だけのもの) には HAProxy の経路が無い。
+          # yunirun が app.json に server を載せている。項目が無い古い app.json は
+          # これまでどおり HTTP サーバーありとして扱う (jq の // は false も
+          # 既定値に置き換えてしまうので has で見る)。
+          server="$(jq -r 'if has("server") then .server else true end' \
+            "/run/yunirun/$app/app.json" 2>/dev/null || echo true)"
+          if [[ "$server" == "false" ]]; then
+            log "  $app: skipped (no HTTP server)"
+            continue
+          fi
           active="$(printf '%s\n' "$metrics" \
             | awk -v p="haproxy_backend_active_servers{proxy=\"''${app}_out\"}" \
                 '$1 == p { print $2; found = 1 } END { if (!found) print "missing" }')"
