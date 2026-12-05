@@ -36,6 +36,11 @@
 #
 # ■ 構築の作り
 #
+# パッケージと runner 本体を入れた土台の image を 1 度だけ作り (incus publish)、
+# runner のコンテナはそこから起動する。パッケージの取得に数分から 10 分かかるのは
+# 土台を作るときだけで、コンテナの作り直しは起動時間で済む。土台の中身が
+# 変わると image の名前が変わり、古い土台から作ったコンテナは作り直される。
+#
 # 各段階を毎回確かめて、足りないものだけを作る。以前は「コンテナがあれば何もしない」
 # 作りで、構築の途中で失敗するとそのまま回復しなかった。
 
@@ -48,7 +53,8 @@ let
   # self-hosted runner を使うリポジトリと、同時に動かすジョブの数。
   # alert-relay の CI は ubuntu-latest で動くので登録しない。
   repos = {
-    image-templater = { repo = "yuniruyuni/image-templater"; count = 3; };
+    # 旧名 image-templater。2026-12-05 に stencil へ改名した。
+    stencil = { repo = "yuniruyuni/stencil"; count = 3; };
   };
 
   # runner 1 つごとの情報。container はそのまま runner の名前にもなる。
@@ -103,6 +109,13 @@ let
       "https://api.github.com/repos/$repo/actions/runners/registration-token" \
       | jq -r .token)
 
+    # 取れなかったときに null のまま config.sh へ渡すと、原因の分からない 404 になる。
+    # curl -f は 3xx を失敗にしないので、リポジトリを改名したときもここで止まる。
+    if [ -z "$reg" ] || [ "$reg" = null ]; then
+      echo "$repo の登録トークンを取れませんでした (リポジトリ名が変わっていないか確認)" >&2
+      exit 1
+    fi
+
     # エフェメラルの runner はジョブを終えると登録を消すが、途中で落ちると残る。
     # 残っていると config.sh が登録を断るので消しておく。
     rm -f "$dir/.runner" "$dir/.credentials" "$dir/.credentials_rsaparams"
@@ -140,43 +153,61 @@ let
     WantedBy=multi-user.target
   '';
 
-  # コンテナ内で root として実行する。何度実行しても同じ状態になる。
-  setupRunnerScript = pkgs.writeText "setup-runner.sh" ''
+  # 土台の image の中身を作る。テンプレート用のコンテナの中で root として実行する。
+  #
+  # リポジトリに依らない部分 (runner ユーザー、runner 本体) だけを入れる。
+  # 登録はコンテナごとに起動時に行うので、ここでは登録しない。
+  setupBaseScript = pkgs.writeText "setup-base.sh" ''
     #!/bin/bash
     set -euo pipefail
 
-    if ! id runner >/dev/null 2>&1; then
-      useradd -m -u ${toString runnerUid} -s /bin/bash runner
-    fi
-    if [ "$(id -u runner)" != "${toString runnerUid}" ]; then
-      echo "runner の uid が ${toString runnerUid} ではありません" >&2
-      exit 1
-    fi
-    if ! grep -q '^runner:' /etc/subuid; then
-      usermod --add-subuids 100000-165535 --add-subgids 100000-165535 runner
-    fi
+    useradd -m -u ${toString runnerUid} -s /bin/bash runner
+    usermod --add-subuids 100000-165535 --add-subgids 100000-165535 runner
     loginctl enable-linger runner
 
     dir=/home/runner/runner
     mkdir -p "$dir"
-    if [ "$(cat "$dir/.yunirun-version" 2>/dev/null)" != "${runnerVersion}" ]; then
-      tmp=$(mktemp)
-      curl -fsSL "https://github.com/actions/runner/releases/download/v${runnerVersion}/actions-runner-linux-x64-${runnerVersion}.tar.gz" -o "$tmp"
-      echo "${runnerHash}  $tmp" | sha256sum -c -
-      tar xzf "$tmp" -C "$dir"
-      rm -f "$tmp"
-      echo "${runnerVersion}" > "$dir/.yunirun-version"
-    fi
+    tmp=$(mktemp)
+    curl -fsSL "https://github.com/actions/runner/releases/download/v${runnerVersion}/actions-runner-linux-x64-${runnerVersion}.tar.gz" -o "$tmp"
+    echo "${runnerHash}  $tmp" | sha256sum -c -
+    tar xzf "$tmp" -C "$dir"
+    rm -f "$tmp"
     chown -R runner:runner "$dir"
 
-    systemctl daemon-reload
-    systemctl enable github-runner.service
-    systemctl restart github-runner.service
+    # image から作る全コンテナが同じ machine-id を持つと、DHCP のクライアント ID が
+    # 揃って同じ IP を取り合う。空にしておくと、各コンテナの初回起動で作り直される。
+    truncate -s 0 /etc/machine-id
+    rm -f /var/lib/dbus/machine-id
+    apt-get clean
+    rm -rf /var/lib/apt/lists/*
   '';
+
+  # 土台の image の名前。中身を決めるもの (パッケージ、runner の版、構築の手順) が
+  # 変わったときだけ名前が変わり、作り直される。
+  # スクリプトはストアのパスで比べる (パスに中身のハッシュが入っている)。
+  baseImage = "github-runner-base-" + builtins.substring 0 12 (builtins.hashString "sha256"
+    (builtins.unsafeDiscardStringContext (lib.concatStringsSep "\n"
+      [ packagesStamp runnerVersion runnerHash "${setupBaseScript}" "${registerScript}" ])));
 
   setupScript = pkgs.writeShellScript "setup-github-runner-containers" ''
     set -euo pipefail
     export PATH=${lib.makeBinPath [ pkgs.incus-lts pkgs.coreutils pkgs.gnugrep pkgs.gawk ]}
+    base=${baseImage}
+    template=github-runner-template
+
+    # 起動直後は incus exec が "Failed to retrieve PID" で失敗することがあり、
+    # DNS もすぐには引けない。
+    wait_ready() {
+      local c="$1"
+      for i in $(seq 1 30); do
+        incus exec "$c" -- true 2>/dev/null && break
+        sleep 2
+      done
+      for i in $(seq 1 30); do
+        incus exec "$c" -- getent hosts github.com >/dev/null 2>&1 && break
+        sleep 2
+      done
+    }
 
     if ! incus profile show github-runner >/dev/null 2>&1; then
       incus profile create github-runner
@@ -190,7 +221,8 @@ let
       limits.cpu=${cpuLimit} \
       limits.memory=${memoryLimit}
 
-    # 宣言から外れた runner のコンテナを消す (以前の 1 台構成の github-runner を含む)。
+    # 宣言から外れた runner のコンテナを消す (以前の構成のもの、途中で止まった
+    # テンプレートを含む)。
     declared="${lib.concatMapStringsSep " " (x: x.container) instances}"
     for c in $(incus list --format csv --columns n | grep -E '^github-runner' || true); do
       case " $declared " in
@@ -199,14 +231,43 @@ let
       esac
     done
 
+    # 1. 土台の image。無いときだけ作る (パッケージの取得で数分から 10 分かかる)。
+    if ! incus image info "$base" >/dev/null 2>&1; then
+      echo "Building base image $base"
+      incus launch images:ubuntu/24.04 "$template" --profile default --network incusbr0
+      wait_ready "$template"
+      # IPv6 は NAT していないので IPv4 に限る。
+      incus exec "$template" -- bash -c 'echo "Acquire::ForceIPv4 \"true\";" > /etc/apt/apt.conf.d/99force-ipv4'
+      incus exec "$template" -- env DEBIAN_FRONTEND=noninteractive apt-get update -qq
+      incus exec "$template" -- env DEBIAN_FRONTEND=noninteractive apt-get install -y -qq ${lib.concatStringsSep " " packages}
+      incus file push --mode 0755 ${registerScript} "$template/opt/register-runner.sh"
+      incus file push --mode 0755 ${setupBaseScript} "$template/opt/setup-base.sh"
+      incus exec "$template" -- /opt/setup-base.sh
+      incus stop "$template"
+      incus publish "$template" --alias "$base"
+      incus delete "$template"
+    fi
+    # 古い土台の image を消す。
+    for img in $(incus image list --format csv --columns l | grep -E '^github-runner-base-' || true); do
+      [ "$img" = "$base" ] || incus image delete "$img"
+    done
+
+    # 2. runner ごとのコンテナ。土台から起動し、リポジトリごとの unit を置くだけ。
     setup() {
       local c="$1" unit="$2"
 
+      # 古い土台から作ったものは作り直す。
+      if incus info "$c" >/dev/null 2>&1 \
+          && [ "$(incus config get "$c" user.runner-base)" != "$base" ]; then
+        echo "Recreating $c from $base"
+        incus delete --force "$c"
+      fi
       if ! incus info "$c" >/dev/null 2>&1; then
-        incus launch images:ubuntu/24.04 "$c" \
+        incus launch "$base" "$c" \
           --profile default \
           --profile github-runner \
-          --network incusbr0
+          --network incusbr0 \
+          --config user.runner-base="$base"
       elif ! incus info "$c" | grep -q 'Status: RUNNING'; then
         incus start "$c"
       fi
@@ -223,30 +284,11 @@ let
           shift=true
       fi
 
-      # 起動直後は incus exec が "Failed to retrieve PID" で失敗することがある。
-      for i in $(seq 1 30); do
-        incus exec "$c" -- true 2>/dev/null && break
-        sleep 2
-      done
-      for i in $(seq 1 30); do
-        incus exec "$c" -- getent hosts archive.ubuntu.com >/dev/null 2>&1 && break
-        sleep 2
-      done
-
-      local stamp=/var/lib/yuniruyuni-runner/packages-${packagesStamp}
-      if ! incus exec "$c" -- test -f "$stamp"; then
-        # IPv6 は NAT していないので IPv4 に限る。
-        incus exec "$c" -- bash -c 'echo "Acquire::ForceIPv4 \"true\";" > /etc/apt/apt.conf.d/99force-ipv4'
-        incus exec "$c" -- env DEBIAN_FRONTEND=noninteractive apt-get update -qq
-        incus exec "$c" -- env DEBIAN_FRONTEND=noninteractive apt-get install -y -qq ${lib.concatStringsSep " " packages}
-        incus exec "$c" -- mkdir -p /var/lib/yuniruyuni-runner
-        incus exec "$c" -- touch "$stamp"
-      fi
-
-      incus file push --mode 0755 ${registerScript} "$c/opt/register-runner.sh"
-      incus file push --mode 0755 ${setupRunnerScript} "$c/opt/setup-runner.sh"
+      wait_ready "$c"
       incus file push --mode 0644 "$unit" "$c/etc/systemd/system/github-runner.service"
-      incus exec "$c" -- /opt/setup-runner.sh
+      incus exec "$c" -- systemctl daemon-reload
+      incus exec "$c" -- systemctl enable github-runner.service
+      incus exec "$c" -- systemctl restart github-runner.service
       echo "Container $c is ready."
     }
 
