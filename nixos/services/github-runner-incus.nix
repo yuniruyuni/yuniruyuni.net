@@ -48,7 +48,8 @@ let
   # self-hosted runner を使うリポジトリと、同時に動かすジョブの数。
   # alert-relay の CI は ubuntu-latest で動くので登録しない。
   repos = {
-    image-templater = { repo = "yuniruyuni/image-templater"; count = 3; };
+    # 旧名 image-templater。2026-12-05 に stencil へ改名した。
+    stencil = { repo = "yuniruyuni/stencil"; count = 3; };
   };
 
   # runner 1 つごとの情報。container はそのまま runner の名前にもなる。
@@ -102,6 +103,13 @@ let
       -H "Accept: application/vnd.github+json" \
       "https://api.github.com/repos/$repo/actions/runners/registration-token" \
       | jq -r .token)
+
+    # 取れなかったときに null のまま config.sh へ渡すと、原因の分からない 404 になる。
+    # curl -f は 3xx を失敗にしないので、リポジトリを改名したときもここで止まる。
+    if [ -z "$reg" ] || [ "$reg" = null ]; then
+      echo "$repo の登録トークンを取れませんでした (リポジトリ名が変わっていないか確認)" >&2
+      exit 1
+    fi
 
     # エフェメラルの runner はジョブを終えると登録を消すが、途中で落ちると残る。
     # 残っていると config.sh が登録を断るので消しておく。
