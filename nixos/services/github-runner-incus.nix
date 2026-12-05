@@ -54,8 +54,10 @@ let
   # runner ユーザーの uid。unit の XDG_RUNTIME_DIR に書くので固定する。
   runnerUid = 1001;
 
+  # unzip は oven-sh/setup-bun などの setup 系 action が、取ってきた zip を
+  # 展開するのに使う。Ubuntu のコンテナ image には入っていない。
   packages = [
-    "curl" "jq" "git" "build-essential" "ca-certificates"
+    "curl" "jq" "git" "build-essential" "ca-certificates" "unzip"
     "podman" "buildah" "skopeo" "uidmap" "slirp4netns" "fuse-overlayfs"
   ];
   # パッケージ一覧が変わったときだけ入れ直すための印。
