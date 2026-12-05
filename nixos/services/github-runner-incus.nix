@@ -258,7 +258,14 @@ let
       echo "Container $c is ready."
     }
 
-    ${forInstances (x: ''setup ${x.container} ${runnerUnit x}'')}
+    # 1 台の構築にパッケージの取得で数分から 10 分かかることがあるので、並行して作る。
+    pids=()
+    ${forInstances (x: ''setup ${x.container} ${runnerUnit x} & pids+=("$!")'')}
+    failed=0
+    for p in "''${pids[@]}"; do
+      wait "$p" || failed=1
+    done
+    exit "$failed"
   '';
 
 in
