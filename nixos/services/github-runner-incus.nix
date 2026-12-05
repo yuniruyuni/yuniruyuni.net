@@ -37,8 +37,9 @@
 # ■ 構築の作り
 #
 # パッケージと runner 本体を入れた土台の image を作り (incus publish)、
-# runner のコンテナはそこから起動する。パッケージの取得に数分から 10 分かかるのは
-# 土台を作るときだけで、コンテナの作り直しは起動時間で済む。
+# runner のコンテナはそこから起動する。パッケージの取得に数分から 30 分かかるのは
+# 土台を作るときだけで、コンテナは btrfs の保存先で土台の複製として作るので、
+# 作り直しは起動時間で済む。
 #
 # 土台の構築は独立したサービス (github-runner-base-build) が裏で行い、
 # デプロイを待たせない。毎週作り直して Ubuntu の更新と最新の runner を取り込み、
@@ -74,6 +75,13 @@ let
 
   # コンテナ内の runner ユーザーの uid。unit の XDG_RUNTIME_DIR に書くので固定する。
   runnerUid = 1001;
+
+  # runner のコンテナを置く保存先。btrfs にして、土台の image を一度だけ展開し、
+  # コンテナはその複製として作る。Incus の既定の保存先 (dir) では、作るたびに
+  # image を丸ごと書き出し、消すたびに丸ごと消すので、1 台に数分かかっていた。
+  # 実体はホストの /var/lib/incus/disks/ に置かれる 1 つのファイル。
+  storagePool = "github-runner";
+  storagePoolSize = "50GiB";
 
   # コンテナ 1 つあたりの上限。全 runner が同時に重いビルドをしても、
   # ホストのアプリが押し出されないように合計で収める (VPS は 6 コア / 15GB)。
@@ -281,6 +289,17 @@ let
       limits.cpu=${cpuLimit} \
       limits.memory=${memoryLimit}
 
+    if ! incus storage show ${storagePool} >/dev/null 2>&1; then
+      incus storage create ${storagePool} btrfs size=${storagePoolSize}
+    fi
+    # root の置き場をこの保存先にする。default プロファイルの root より後に
+    # 適用されるので、こちらが勝つ。
+    if incus profile device get github-runner root pool >/dev/null 2>&1; then
+      incus profile device set github-runner root pool=${storagePool}
+    else
+      incus profile device add github-runner root disk path=/ pool=${storagePool}
+    fi
+
     # 宣言から外れた runner のコンテナを消す (以前の構成のもの)。
     # 土台を作っている途中のテンプレートは消さない。
     keep="${lib.concatMapStringsSep " " (x: x.container) instances} github-runner-template"
@@ -301,13 +320,15 @@ let
     # コンテナがどの土台から作られたかは、image の名前ではなく指紋で見る。
     # 毎週の作り直しでは、同じ名前のまま中身が変わるため。
     fingerprint=$(incus image info "$base" | awk '/^Fingerprint:/ { print $2 }')
+    # 保存先も含めて印にする。保存先を変えたときにも作り直されるように。
+    mark="$fingerprint@${storagePool}"
 
     setup() {
       local c="$1" unit="$2"
 
       # 古い土台から作ったものは作り直す。
       if incus info "$c" >/dev/null 2>&1 \
-          && [ "$(incus config get "$c" user.runner-base)" != "$fingerprint" ]; then
+          && [ "$(incus config get "$c" user.runner-base)" != "$mark" ]; then
         echo "Recreating $c from $base ($fingerprint)"
         incus delete --force "$c"
       fi
@@ -324,7 +345,7 @@ let
           --profile default \
           --profile github-runner \
           --network incusbr0 \
-          --config user.runner-base="$fingerprint"
+          --config user.runner-base="$mark"
       fi
 
       # PAT を読み取り専用で渡す。shift で所有者をコンテナの root:root に合わせる
