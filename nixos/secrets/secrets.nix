@@ -55,8 +55,5 @@ in
   # (PQ ハイブリッド ML-KEM-768 + X25519、2026-12-03 ローテーション)
   "yunirun-secrets-key.age".publicKeys = systems ++ admins;
 
-  # GitHub Actions self-hosted runner PAT (org scope)
-  "github-runner-token.age".publicKeys = systems ++ admins;
-
   # PostgreSQL DB passwords (per-app: owner + app user)
 }

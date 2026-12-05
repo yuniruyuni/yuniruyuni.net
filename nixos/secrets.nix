@@ -40,16 +40,5 @@
       group = "root";
       mode = "0400";
     };
-
-    # GitHub Actions self-hosted runner 用の fine-grained PAT。
-    # org の self-hosted runners に対する Read and Write 権限が必要。
-    # runner サービスは動的ユーザで動くため root 所有のままでよい
-    # (サービスが tokenFile を読む権限は systemd の LoadCredential で確保される)。
-    github-runner-token = {
-      file = ./secrets/github-runner-token.age;
-      owner = "root";
-      group = "root";
-      mode = "0400";
-    };
   };
 }
