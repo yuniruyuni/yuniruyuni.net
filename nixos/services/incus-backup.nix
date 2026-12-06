@@ -38,6 +38,10 @@ in
   systemd.services.rclone-config-setup = {
     description = "Setup rclone configuration from agenix secret";
     wantedBy = [ "multi-user.target" ];
+    # agenix の置き場のパスは変わらないので、秘密を入れ替えてもこのユニットは
+    # 変わらず、デプロイで再実行されない。暗号文の指紋を持たせて、秘密が
+    # 変わったらコピーし直させる。
+    restartTriggers = [ (builtins.hashFile "sha256" ../secrets/rclone-config.age) ];
     serviceConfig = {
       Type = "oneshot";
       ExecStart = rcloneConfigScript;
