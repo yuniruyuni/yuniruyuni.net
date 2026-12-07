@@ -16,27 +16,18 @@
 
     # 名前解決の担い手より後に起動する。
     #
-    # このホストの /etc/resolv.conf は 127.0.0.1 (incus 用の dnsmasq。
-    # services.dnsmasq.resolveLocalQueries の既定) を向いている。26.05 への
-    # switch では dnsmasq / nscd / resolvconf も更新対象で、cloudflared と
-    # 一緒に止められ、「starting」の段で同時に起動された。その瞬間は DNS が
-    # 引けず、cloudflared は edge の発見に失敗して READY を出す前に終了する。
-    # これが `Failed to start cloudflared.service` (switch の exit 4) の正体で、
-    # dhcpcd の restart そのものではない (dhcpcd はその前の段で済んでいる)。
+    # 26.05 への switch では resolvconf / nscd も更新対象になり得るため、
+    # cloudflared と同時に再起動されて一瞬 DNS が引けず READY を出す前に
+    # 終了するのを防ぐ。
     #
     # network-online.target は switch 中は active のままなので待ち合わせに
     # ならない。After= は同時に積まれた start job の間に順序を付けるので、
     # 起動する unit を直接並べる。存在しない unit を指しても害は無い。
-    #
-    # stopIfChanged は既定 (true: 先に止めて「starting」の段で起動) のままに
-    # する。false にすると「restarting」の段で再起動されるが、その時点で
-    # dnsmasq はまだ止まっているので、かえって確実に失敗する。
     after = [
       "network-online.target"
       "nss-lookup.target"
       "dhcpcd.service"
       "resolvconf.service"
-      "dnsmasq.service"
       "nscd.service"
     ];
 
