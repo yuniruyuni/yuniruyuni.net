@@ -25,6 +25,7 @@ locals {
     yuniview = { name = "yuniview", type = "CNAME", target = "tunnel_main", proxied = true }
     n8n      = { name = "n8n", type = "CNAME", target = "tunnel_main", proxied = true }
     shelf    = { name = "shelf", type = "CNAME", target = "tunnel_main", proxied = true }
+    stencil  = { name = "stencil", type = "CNAME", target = "tunnel_main", proxied = true }
 
     # SSH via VPS Tunnel (proxied through Cloudflare for Zero Trust access)
     ssh = { name = "ssh", type = "CNAME", target = "tunnel_main", proxied = true }
@@ -105,6 +106,20 @@ resource "cloudflare_zero_trust_tunnel_cloudflared_config" "main" {
             required  = true
             team_name = "yuniruyuni"
             aud_tag   = [cloudflare_zero_trust_access_application.apps["shelf"].aud]
+          }
+        }
+      },
+      # stencil。画像テンプレートから PNG を生成するツール。shelf と同じく
+      # tunnel 側でも Access を要求し、アプリ側でも署名を検証する。
+      # ポートは yunirun が割り当てた HAProxy の frontend (127.0.0.1:8340)。
+      {
+        hostname = "stencil.${var.zone_name}"
+        service  = "http://127.0.0.1:8340"
+        origin_request = {
+          access = {
+            required  = true
+            team_name = "yuniruyuni"
+            aud_tag   = [cloudflare_zero_trust_access_application.apps["stencil"].aud]
           }
         }
       },

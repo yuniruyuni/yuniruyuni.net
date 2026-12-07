@@ -48,6 +48,10 @@ locals {
       name   = "shelf"
       domain = "shelf.${var.zone_name}"
     }
+    stencil = {
+      name   = "stencil"
+      domain = "stencil.${var.zone_name}"
+    }
   }
 }
 
