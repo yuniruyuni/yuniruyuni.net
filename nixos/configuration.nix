@@ -1,7 +1,6 @@
 # NixOS VPS Configuration
 # Contabo VPS with:
 # - Podman (rootless) for yunirun apps
-# - Incus (container runtime; personal VM は廃止済み)
 # - cloudflared for tunnel access
 
 { config, pkgs, ... }:
@@ -9,11 +8,10 @@
 {
   imports = [
     ./hardware-configuration.nix
+    ./services/backup-common.nix
     ./services/boot-selfcheck.nix
     ./services/cloudflared.nix
     ./services/grafana-security.nix
-    ./services/incus.nix
-    ./services/incus-backup.nix
     ./services/monitoring.nix
     ./services/opkssh.nix
     ./services/podman-secrets.nix
@@ -31,14 +29,13 @@
     hostName = "vps";
     useDHCP = true;
 
-    # Required for Incus
+    # nftables backend for firewall and podman
     nftables.enable = true;
 
     firewall = {
       enable = true;
       # No ports open to internet - all access via Cloudflare Tunnel
       allowedTCPPorts = [ ];
-      trustedInterfaces = [ "incusbr0" "incusbr1" ];  # Allow Incus container traffic
 
       # 拒否した接続を記録しない。
       #
@@ -76,7 +73,7 @@
   users.users.yuniruyuni = {
     isNormalUser = true;
     description = "yuniruyuni";
-    extraGroups = [ "wheel" "podman" "incus-admin" ];
+    extraGroups = [ "wheel" "podman" ];
     # 常駐させる。ログインの有無で切り替わらないようにするため。
     #
     # switch-to-configuration は user@<uid>.service が動いていると、その
@@ -196,7 +193,7 @@
     "net.ipv4.conf.all.send_redirects" = 0;
     "net.ipv4.conf.default.send_redirects" = 0;
 
-    # カーネル硬化: Incus コンテナからの攻撃面を縮小する。
+    # カーネル硬化: コンテナからの攻撃面を縮小する。
     #
     # コンテナはホストカーネルを共有するため、カーネルの情報漏洩を減らし、
     # 非特権ユーザーが使える危険な機能を制限する。

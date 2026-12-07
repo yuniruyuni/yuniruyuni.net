@@ -3,7 +3,8 @@
 # rclone の設定 (agenix の秘密から生成) と、暗号化前の一時置き場を用意する。
 # 実際のバックアップは postgresql-backup.nix が行う。
 #
-# 以前はここで n8n のデータも毎日送っていたが、n8n は 2026-12-05 に廃止した。
+# 以前は incus-backup.nix として Incus / n8n のバックアップも担っていたが、
+# n8n・Incus ともに廃止したため共通土台として分離した。
 
 { config, pkgs, lib, ... }:
 
@@ -14,10 +15,10 @@ let
   # Script to generate rclone config from agenix secret
   rcloneConfigScript = pkgs.writeShellScript "rclone-config-setup" ''
     mkdir -p /var/lib/rclone
-    chown root:incus-admin /var/lib/rclone
+    chown root:wheel /var/lib/rclone
     chmod 770 /var/lib/rclone
     cp ${config.age.secrets.rclone-config.path} ${rclone_config_path}
-    chown root:incus-admin ${rclone_config_path}
+    chown root:wheel ${rclone_config_path}
     chmod 660 ${rclone_config_path}
   '';
 

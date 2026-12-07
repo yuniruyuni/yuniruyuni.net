@@ -9,17 +9,12 @@ Contabo VPS の NixOS 設定ファイル。GitHub Actions で自動デプロイ�
 │                   NixOS Host (Declarative)                  │
 │                                                             │
 │  ┌──────────────────────┐  ┌──────────────────────┐        │
-│  │  yunirun             │  │  Incus (LXC)         │        │
-│  │  - アプリごとの       │  │  - GitHub Actions    │        │
-│  │    rootless podman   │  │    runner (Ubuntu)   │        │
-│  │  - HAProxy           │  │  - rootless podman   │        │
+│  │  yunirun             │  │  cloudflared         │        │
+│  │  - アプリごとの       │  │  - Tunnel            │        │
+│  │    rootless podman   │  │                      │        │
+│  │  - HAProxy           │  │                      │        │
 │  │  - Grafana 等の監視   │  │                      │        │
 │  └──────────────────────┘  └──────────────────────┘        │
-│                                                             │
-│  ┌──────────────────────┐                                  │
-│  │  cloudflared         │                                  │
-│  │  - Tunnel            │                                  │
-│  └──────────────────────┘                                  │
 └─────────────────────────────────────────────────────────────┘
 ```
 
@@ -33,11 +28,10 @@ nixos/
 ├── hardware-configuration.nix # ハードウェア設定（VPS固有）
 ├── secrets.nix                # agenix シークレット設定
 ├── services/
+│   ├── backup-common.nix       # バックアップ共通の土台 (rclone)
 │   ├── boot-selfcheck.nix      # 起動後の自己点検
 │   ├── cloudflared.nix         # Cloudflare Tunnel
 │   ├── grafana-security.nix
-│   ├── incus.nix               # Incus (LXC)
-│   ├── incus-backup.nix        # バックアップ共通の土台 (rclone)
 │   ├── monitoring.nix
 │   ├── opkssh.nix              # CI からの短命 SSH 証明書
 │   ├── podman-secrets.nix
