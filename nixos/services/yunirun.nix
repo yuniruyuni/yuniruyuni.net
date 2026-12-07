@@ -151,6 +151,12 @@
         repo = "yuniruyuni/discord-translator";
         principal = "repo:yuniruyuni@85034901/discord-translator@1483369538:ref:refs/heads/main";
       };
+      # stencil。テンプレートに値を差し込んで画像を生成する。
+      # 旧名 image-templater (アプリ名にハイフンは使えないので改名した)。
+      stencil = {
+        repo = "yuniruyuni/stencil";
+        principal = "repo:yuniruyuni@85034901/stencil@1484109656:ref:refs/heads/main";
+      };
     };
   };
 }
