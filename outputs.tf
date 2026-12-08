@@ -24,6 +24,18 @@ output "cloudflare_zone_name" {
 # sent in the CF-Access-Client-Id header) but because plan output is posted to
 # PR comments on this public repository.
 
+output "stencil_calendar_updater_client_id" {
+  description = "Client ID of the calendar-updater service token (stencil の CF_ACCESS_SERVICE_TOKENS と calendar-updater の STENCIL_ACCESS_CLIENT_ID)"
+  value       = cloudflare_zero_trust_access_service_token.stencil_calendar_updater.client_id
+  sensitive   = true
+}
+
+output "stencil_calendar_updater_client_secret" {
+  description = "Client Secret of the calendar-updater service token (calendar-updater の STENCIL_ACCESS_CLIENT_SECRET)"
+  value       = cloudflare_zero_trust_access_service_token.stencil_calendar_updater.client_secret
+  sensitive   = true
+}
+
 # =============================================================================
 # CI (terraform-itself) Outputs — values to register in GitHub secrets
 # =============================================================================
