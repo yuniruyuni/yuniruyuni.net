@@ -21,17 +21,6 @@
   "customManagers": [
     {
       "customType": "regex",
-      "description": "n8n Docker image in Nix config",
-      "managerFilePatterns": [
-        "/nixos/services/n8n\\.nix$/"
-      ],
-      "matchStrings": [
-        "image\\s*=\\s*\"(?<depName>n8nio/n8n):(?<currentValue>[^\"@]+)(?:@(?<currentDigest>sha256:[a-f0-9]+))?\""
-      ],
-      "datasourceTemplate": "docker"
-    },
-    {
-      "customType": "regex",
       "description": "cloudflared version in GitHub Actions workflow",
       "managerFilePatterns": [
         "/\\.github/workflows/.*\\.yml$/"

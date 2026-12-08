@@ -34,8 +34,7 @@ nixos/
 │   ├── grafana-security.nix
 │   ├── monitoring.nix
 │   ├── opkssh.nix              # CI からの短命 SSH 証明書
-│   ├── podman-secrets.nix
-│   ├── postgresql-backup.nix   # DB を Google Drive へ
+│   ├── postgresql-backup.nix   # DB と永続データを Google Drive へ
 │   ├── swap.nix
 │   ├── yunirun.nix             # アプリの配置
 │   └── yuniview-ingest.nix

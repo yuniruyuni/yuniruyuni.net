@@ -12,6 +12,10 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: nixos-deploy
+  cancel-in-progress: false
+
 jobs:
   deploy:
     name: Deploy NixOS Configuration
@@ -108,8 +112,10 @@ jobs:
           systemctl reset-failed postgresql-backup.service || true
           systemctl stop postgresql-backup.timer postgresql-backup.service || true
 
-          # Backup current configuration
+          # Backup current configuration (keep latest 5)
           cp -r /etc/nixos /etc/nixos.bak.\$(date +%Y%m%d%H%M%S)
+          ls -1dt /etc/nixos.bak.* 2>/dev/null | tail -n +6 | xargs -r rm -rf || true
+          find /tmp -maxdepth 1 -name 'nixos-github-deploy-*' ! -name "${DEPLOY_UNIT}.*" -mtime +1 -delete || true
 
           # Copy new configuration
           cp -r /tmp/nixos-config/* /etc/nixos/

@@ -15,7 +15,7 @@ yuniruyuni.net のインフラストラクチャを管理するリポジトリ�
 ├── docs/                # 運用手順（アプリ追加、DB password rotation、agenix rekey）
 ├── nixos/               # NixOS VPS構成 (Flakes + agenix)
 │   ├── secrets/         # agenix暗号化シークレット
-│   └── services/        # サービス定義 (cloudflared, n8n, etc.)
+│   └── services/        # サービス定義 (cloudflared, yunirun, etc.)
 ├── ssh/                 # SSH known_hosts
 └── .github/workflows/   # CI/CD
 ```

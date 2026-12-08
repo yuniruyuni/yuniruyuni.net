@@ -27,6 +27,7 @@ in
     description = "Generate Mackerel Agent Configuration";
     wantedBy = [ "mackerel-agent.service" ];
     before = [ "mackerel-agent.service" ];
+    restartTriggers = [ (builtins.hashFile "sha256" ../secrets/mackerel-api-key.age) ];
     serviceConfig = {
       Type = "oneshot";
       ExecStart = mackerelConfigScript;
@@ -40,6 +41,7 @@ in
     wants = [ "network-online.target" ];
     requires = [ "mackerel-agent-config.service" ];
     wantedBy = [ "multi-user.target" ];
+    restartTriggers = [ (builtins.hashFile "sha256" ../secrets/mackerel-api-key.age) ];
 
     serviceConfig = {
       Type = "simple";
