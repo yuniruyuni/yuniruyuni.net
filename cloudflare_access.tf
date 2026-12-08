@@ -68,7 +68,15 @@ locals {
             # Meta AI (agent.meta.ai) のコネクタ。
             "https://agent.meta.ai/api/hatch/oauth/callback",
             # Gemini (Web) のカスタムコネクタ。戻り先は利用者ごとに決まる。
+            # Gemini は登録の時に複数の戻り先 (3 つのホスト × /r/ と /a/) をまとめて送り、
+            # Access は 1 つでも許可に無ければ登録ごと拒む。ホストを /* で開けると、ほかの
+            # 利用者のコネクタも登録できてしまうので、この利用者の物だけを並べる。
             "https://oauth-redirect.googleusercontent.com/r/user_bound_custom-mcp-5ca96b367d9a7398f2abc592",
+            "https://oauth-redirect.googleusercontent.com/a/user_bound_custom-mcp-5ca96b367d9a7398f2abc592",
+            "https://oauth-redirect-sandbox.googleusercontent.com/r/user_bound_custom-mcp-5ca96b367d9a7398f2abc592",
+            "https://oauth-redirect-sandbox.googleusercontent.com/a/user_bound_custom-mcp-5ca96b367d9a7398f2abc592",
+            "https://oauth-redirect-test.googleusercontent.com/r/user_bound_custom-mcp-5ca96b367d9a7398f2abc592",
+            "https://oauth-redirect-test.googleusercontent.com/a/user_bound_custom-mcp-5ca96b367d9a7398f2abc592",
           ]
         }
         grant = {
