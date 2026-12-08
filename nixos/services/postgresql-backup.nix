@@ -27,6 +27,8 @@ let
   # Backup destination on Google Drive
   gdrive_remote = "gdrive";
   gdrive_path = "postgresql";
+  yunirun_data_dir = "/var/lib/yunirun-data";
+  yunirun_data_gdrive_path = "yunirun-data";
 
   # Backup staging directory
   staging_dir = "/var/lib/backups/staging";
@@ -290,6 +292,52 @@ let
     echo "終わったら $RESTORE_DIR を消してください (平文が残ります)。"
   '';
 
+  # 永続データ領域 (/var/lib/yunirun-data: shelf 等) の日次暗号化バックアップ
+  yunirunDataBackup = pkgs.writeShellScriptBin "yunirun-data-backup" ''
+    set -euo pipefail
+
+    DATA_DIR="${yunirun_data_dir}"
+    TIMESTAMP=$(date +%Y%m%d_%H%M%S)
+    BACKUP_FILE="${staging_dir}/yunirun-data-backup-$TIMESTAMP.tar.gz"
+    ENCRYPTED_FILE="$BACKUP_FILE.age"
+    RCLONE_CONFIG="${rclone_config_path}"
+
+    cleanup() {
+      rm -f "$BACKUP_FILE" "$ENCRYPTED_FILE"
+    }
+    trap cleanup EXIT
+
+    if [ ! -d "$DATA_DIR" ] || [ -z "$(${pkgs.coreutils}/bin/ls -A "$DATA_DIR")" ]; then
+      echo "No data in $DATA_DIR; skipping backup."
+      exit 0
+    fi
+
+    echo "Starting yunirun-data backup from $DATA_DIR..."
+    tar_rc=0
+    ${pkgs.gnutar}/bin/tar --warning=no-file-changed -czf "$BACKUP_FILE" -C "$DATA_DIR" . || tar_rc=$?
+    if [ "$tar_rc" -ne 0 ] && [ "$tar_rc" -ne 1 ]; then
+      exit "$tar_rc"
+    fi
+
+    echo "Encrypting backup..."
+    ${pkgs.age}/bin/age -r "${age_recipient}" -o "$ENCRYPTED_FILE" "$BACKUP_FILE"
+    rm -f "$BACKUP_FILE"
+
+    echo "Uploading to Google Drive..."
+    ${pkgs.rclone}/bin/rclone --config "$RCLONE_CONFIG" \
+      copy "$ENCRYPTED_FILE" ${gdrive_remote}:${yunirun_data_gdrive_path}/ \
+      --progress
+
+    echo "Cleaning up old backups..."
+    ${pkgs.rclone}/bin/rclone --config "$RCLONE_CONFIG" \
+      delete ${gdrive_remote}:${yunirun_data_gdrive_path}/ \
+      --min-age 7d \
+      --drive-use-trash=false
+
+    echo "Backup completed successfully!"
+    echo "Uploaded: ${gdrive_remote}:${yunirun_data_gdrive_path}/$(basename "$ENCRYPTED_FILE")"
+  '';
+
 in
 {
   # Install helper scripts
@@ -297,6 +345,7 @@ in
     postgresqlBackup
     postgresqlRestore
     postgresqlRestoreDrill
+    yunirunDataBackup
   ];
 
   # Daily backup timer
@@ -313,14 +362,14 @@ in
   # Backup service
   systemd.services.postgresql-backup = {
     description = "Backup PostgreSQL databases to Google Drive";
-    after = [ "network-online.target" "rclone-config-setup.service" "postgresql.service" ];
+    after = [ "network-online.target" "rclone-config-setup.service" ];
     wants = [ "network-online.target" ];
     requires = [ "rclone-config-setup.service" ];
     path = [ pkgs.postgresql_18 pkgs.rclone pkgs.age pkgs.coreutils pkgs.gzip pkgs.gnutar pkgs.jq pkgs.gnugrep ];
     serviceConfig = {
       Type = "oneshot";
       ExecStart = "${postgresqlBackup}/bin/postgresql-backup";
-      TimeoutStartSec = "30min";
+      TimeoutStartSec = "60min";
       # ExecStart が 0 で終わったときにしか動かない。成功の判定を自前で書かずに済む。
       ExecStartPost = "${backupMetric}/bin/backup-metric ${textfileDir} postgresql";
     };
@@ -348,8 +397,33 @@ in
     serviceConfig = {
       Type = "oneshot";
       ExecStart = "${postgresqlRestoreDrill}/bin/postgresql-restore-drill";
-      TimeoutStartSec = "30min";
+      TimeoutStartSec = "60min";
       ExecStartPost = "${backupMetric}/bin/backup-metric ${textfileDir} restore-drill";
+    };
+  };
+
+  # 永続データ領域 (/var/lib/yunirun-data) の日次暗号化バックアップ
+  systemd.timers.yunirun-data-backup = {
+    description = "Daily backup of yunirun persistent data";
+    wantedBy = [ "timers.target" ];
+    timerConfig = {
+      OnCalendar = "daily";
+      Persistent = true;
+      RandomizedDelaySec = "1h";
+    };
+  };
+
+  systemd.services.yunirun-data-backup = {
+    description = "Backup /var/lib/yunirun-data to Google Drive";
+    after = [ "network-online.target" "rclone-config-setup.service" ];
+    wants = [ "network-online.target" ];
+    requires = [ "rclone-config-setup.service" ];
+    path = [ pkgs.rclone pkgs.age pkgs.coreutils pkgs.gzip pkgs.gnutar ];
+    serviceConfig = {
+      Type = "oneshot";
+      ExecStart = "${yunirunDataBackup}/bin/yunirun-data-backup";
+      TimeoutStartSec = "60min";
+      ExecStartPost = "${backupMetric}/bin/backup-metric ${textfileDir} yunirun-data";
     };
   };
 }

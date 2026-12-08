@@ -20,8 +20,8 @@ yunirun ≥ `2109871d` (yunirun PR #59) では converge / 起動時に自己修�
   非 root の image (distroless nonroot の uid 65532、nginx など) だけが落ち、
   root で動く image は動くので、一部のアプリだけが落ちる。
 - 外形監視 (このリポジトリの外で管理) が通知する。
-  起動 5 分後の `boot-selfcheck` (nixos/services/boot-selfcheck.nix) も n8n に通知する
-  (n8n が戻っていれば)。
+  起動 5 分後の `boot-selfcheck` (`nixos/services/boot-selfcheck.nix`) も `alert-relay` 経由で通知する
+  (`alertrelay` が戻っていれば)。
 
 ## 原因
 
@@ -97,6 +97,19 @@ journalctl -u yunirun-converge.service -b -n 100
    Cloudflare の stale-while-revalidate で 200 に見えることがあるので、
    オリジンの確認は上の HAProxy の数字を正とする。
 
+### Cloudflare Tunnel が切れて SSH できない場合 (緊急復旧)
+
+SSH の入口は Cloudflare Tunnel のみに絞っている (`services.openssh.openFirewall = false`) ため、`cloudflared` やネットワーク設定が壊れてトンネルが切れると SSH でも `apply-nixos` でも入れなくなる。その場合は Contabo の VNC コンソールから直前世代へ戻す。
+
+1. Contabo Customer Control Panel から対象 VPS の **VNC コンソール** を開く。
+2. ログインできる状態ならコンソール上で次を実行して直前世代へ切り替える:
+
+   ```bash
+   sudo nixos-rebuild switch --rollback
+   ```
+
+3. OS 起動途中やログイン不能でコマンドを打てない場合は、コントロールパネルから VPS を再起動し、GRUB メニューの **`NixOS - All configurations`** から直前の正常な世代 (generation) を選んで起動する。起動してトンネルと SSH が戻ったら、次回再起動時もその世代が既定になるよう `sudo /run/current-system/bin/switch-to-configuration boot` (または修正済み設定での `sudo nixos-rebuild switch --flake /etc/nixos#vps`) を実行する。
+
 ## 再発防止
 
 - yunirun `2109871d` (PR #59): activation の `users` の直後に `yunirun subids` で行を戻す。
@@ -104,5 +117,5 @@ journalctl -u yunirun-converge.service -b -n 100
   converge は各アプリの uid_map / gid_map を確かめ、古ければ作り直す。
   doctor に `podman/user-namespace-is-fixed-when-created` が加わった。
 - `nixos/services/boot-selfcheck.nix`: 起動 5 分後と以後 1 時間ごとに doctor と
-  HAProxy の backend を確かめ、失敗したら n8n の alert webhook に通知する。
-  n8n は同じホストにいるので、主たる通知経路はこのリポジトリの外で管理している外形監視。
+  HAProxy の backend を確かめ、失敗したら `alert-relay` の webhook (`observability.alertWebhook`) に通知する。
+  `alert-relay` (`alertrelay`) も同じホスト上で動いているため、主たる通知経路はこのリポジトリの外で管理している外形監視。

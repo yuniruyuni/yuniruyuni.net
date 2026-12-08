@@ -19,33 +19,32 @@ data "cloudflare_zone" "main" {
 locals {
   dns_records = {
     # VPS Direct (A records)
-    wildcard = { name = "*", type = "A", target = "vps", proxied = true }
+    wildcard = { name = "*.${var.zone_name}", type = "A", target = "vps", proxied = true }
 
     # VPS Tunnel (CNAME to main tunnel)
-    yuniview = { name = "yuniview", type = "CNAME", target = "tunnel_main", proxied = true }
-    n8n      = { name = "n8n", type = "CNAME", target = "tunnel_main", proxied = true }
-    shelf    = { name = "shelf", type = "CNAME", target = "tunnel_main", proxied = true }
-    stencil  = { name = "stencil", type = "CNAME", target = "tunnel_main", proxied = true }
+    yuniview = { name = "yuniview.${var.zone_name}", type = "CNAME", target = "tunnel_main", proxied = true }
+    shelf    = { name = "shelf.${var.zone_name}", type = "CNAME", target = "tunnel_main", proxied = true }
+    stencil  = { name = "stencil.${var.zone_name}", type = "CNAME", target = "tunnel_main", proxied = true }
 
     # SSH via VPS Tunnel (proxied through Cloudflare for Zero Trust access)
-    ssh = { name = "ssh", type = "CNAME", target = "tunnel_main", proxied = true }
+    ssh = { name = "ssh.${var.zone_name}", type = "CNAME", target = "tunnel_main", proxied = true }
 
     # template は Cloud Run から VPS へ移設済み (nixos/services/yunirun.nix)。
     # 向き先は HAProxy の frontend で、その裏に blue/green のコンテナがいる。
-    template = { name = "template", type = "CNAME", target = "tunnel_main", proxied = true }
+    template = { name = "template.${var.zone_name}", type = "CNAME", target = "tunnel_main", proxied = true }
 
     # StreamerPost も VPS へ移設済み。
-    post = { name = "post", type = "CNAME", target = "tunnel_main", proxied = true }
+    post = { name = "post.${var.zone_name}", type = "CNAME", target = "tunnel_main", proxied = true }
 
     # costume / lom / web も VPS へ移設済み。
     # root は CNAME flattening でルートドメイン (yuniruyuni.net) を web に向ける。
-    costume = { name = "costume", type = "CNAME", target = "tunnel_main", proxied = true }
-    lom     = { name = "lom", type = "CNAME", target = "tunnel_main", proxied = true }
+    costume = { name = "costume.${var.zone_name}", type = "CNAME", target = "tunnel_main", proxied = true }
+    lom     = { name = "lom.${var.zone_name}", type = "CNAME", target = "tunnel_main", proxied = true }
     root    = { name = var.zone_name, type = "CNAME", target = "tunnel_main", proxied = true }
-    tags    = { name = "tags", type = "CNAME", target = "tunnel_main", proxied = true }
+    tags    = { name = "tags.${var.zone_name}", type = "CNAME", target = "tunnel_main", proxied = true }
 
     # fighter も VPS へ移設済み。GCE トンネルの利用者はこれで居なくなった。
-    fighter = { name = "fighter", type = "CNAME", target = "tunnel_main", proxied = true }
+    fighter = { name = "fighter.${var.zone_name}", type = "CNAME", target = "tunnel_main", proxied = true }
   }
 }
 
@@ -122,11 +121,6 @@ resource "cloudflare_zero_trust_tunnel_cloudflared_config" "main" {
             aud_tag   = [cloudflare_zero_trust_access_application.apps["stencil"].aud]
           }
         }
-      },
-      # n8n service
-      {
-        hostname = "n8n.${var.zone_name}"
-        service  = "http://localhost:5678"
       },
       # SSH access
       {

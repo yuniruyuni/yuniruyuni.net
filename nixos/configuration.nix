@@ -14,7 +14,6 @@
     ./services/grafana-security.nix
     ./services/monitoring.nix
     ./services/opkssh.nix
-    ./services/podman-secrets.nix
     ./services/postgresql-backup.nix
     ./services/swap.nix
     ./services/yunirun.nix
@@ -176,6 +175,8 @@
     wget
     jq
     docker-compose
+    iproute2
+    nftables
   ];
 
   # Enable Podman (rootless Docker alternative)
@@ -183,6 +184,12 @@
     enable = true;
     dockerCompat = true;  # Provides 'docker' command alias
     defaultNetwork.settings.dns_enabled = true;
+    # root 側の未使用 (dangling) コンテナイメージ等の肥大化を防ぐ。
+    # --all は付けず既定動作に留め、タグ付きイメージは巻き込まない。
+    autoPrune = {
+      enable = true;
+      dates = "weekly";
+    };
   };
 
   # Podman socket for docker-compose compatibility
