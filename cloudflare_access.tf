@@ -123,7 +123,7 @@ locals {
       # stencil の側は、トークンの Client ID を CF_ACCESS_SERVICE_TOKENS に載せた物だけ
       # 通し、通した物にもレンダリングの入口 (POST /api/templates/:id/render) しか
       # 呼ばせない。
-      service_policies = [cloudflare_zero_trust_access_policy.stencil_calendar_updater.id]
+      service_policy = "stencil_calendar_updater"
     }
   }
 }
@@ -140,16 +140,21 @@ resource "cloudflare_zero_trust_access_application" "apps" {
   allowed_idps              = [cloudflare_zero_trust_access_identity_provider.google.id]
   auto_redirect_to_identity = true
 
-  # Owner (人のログイン) の後ろに、アプリごとのサービストークンのポリシーを並べる。
+  # Owner (人のログイン) の後ろに、アプリのサービストークンのポリシーを並べる。
+  #
+  # ポリシーの id (適用するまで分からない値) を locals の中に入れて try() で
+  # 取り出すと、policies 全体が「分からない値」になり、provider が plan で
+  # 落ちる (Value Conversion Error)。locals には名前だけを置き、並べるかどうかを
+  # 分かっている値で決める。
   policies = concat(
     [{
       id         = cloudflare_zero_trust_access_policy.owner.id
       precedence = 1
     }],
-    [for i, id in try(each.value.service_policies, []) : {
-      id         = id
-      precedence = i + 2
-    }],
+    try(each.value.service_policy, "") == "stencil_calendar_updater" ? [{
+      id         = cloudflare_zero_trust_access_policy.stencil_calendar_updater.id
+      precedence = 2
+    }] : [],
   )
 
   # 指定したアプリだけ。無ければ Access は OAuth を受けない。
