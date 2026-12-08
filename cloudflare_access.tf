@@ -65,6 +65,8 @@ locals {
             "https://claude.com/api/mcp/auth_callback",
             "https://chatgpt.com/connector_platform_oauth_redirect",
             "https://chatgpt.com/connector/oauth/*",
+            # Meta AI (agent.meta.ai) のコネクタ。
+            "https://agent.meta.ai/api/hatch/oauth/callback",
           ]
         }
         grant = {
