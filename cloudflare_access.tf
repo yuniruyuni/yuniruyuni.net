@@ -31,6 +31,35 @@ resource "cloudflare_zero_trust_access_policy" "owner" {
 }
 
 # =============================================================================
+# Zero Trust Access - Service Tokens
+# =============================================================================
+
+# calendar-updater が stencil のレンダリングを呼ぶためのトークン。
+#
+# 期限を付けない。calendar-updater は人の見ていない所で毎時動くので、期限で
+# 切れると YouTube のサムネイルが黙って止まる。漏れても出来るのは stencil の
+# レンダリングだけで、止めるにはこの resource を作り直す (taint) か、stencil の
+# CF_ACCESS_SERVICE_TOKENS から Client ID を外す。
+resource "cloudflare_zero_trust_access_service_token" "stencil_calendar_updater" {
+  account_id = var.cloudflare_account_id
+  name       = "stencil: calendar-updater"
+  duration   = "forever"
+}
+
+# サービストークンは人ではないので、decision は non_identity (Service Auth)。
+resource "cloudflare_zero_trust_access_policy" "stencil_calendar_updater" {
+  account_id = var.cloudflare_account_id
+  name       = "stencil: calendar-updater (service token)"
+  decision   = "non_identity"
+
+  include = [{
+    service_token = {
+      token_id = cloudflare_zero_trust_access_service_token.stencil_calendar_updater.id
+    }
+  }]
+}
+
+# =============================================================================
 # Zero Trust Access - Applications
 # =============================================================================
 
@@ -89,6 +118,12 @@ locals {
     stencil = {
       name   = "stencil"
       domain = "stencil.${var.zone_name}"
+
+      # 人のいないコード (calendar-updater) が Access のサービストークンで入る。
+      # stencil の側は、トークンの Client ID を CF_ACCESS_SERVICE_TOKENS に載せた物だけ
+      # 通し、通した物にもレンダリングの入口 (POST /api/templates/:id/render) しか
+      # 呼ばせない。
+      service_policies = [cloudflare_zero_trust_access_policy.stencil_calendar_updater.id]
     }
   }
 }
@@ -105,10 +140,17 @@ resource "cloudflare_zero_trust_access_application" "apps" {
   allowed_idps              = [cloudflare_zero_trust_access_identity_provider.google.id]
   auto_redirect_to_identity = true
 
-  policies = [{
-    id         = cloudflare_zero_trust_access_policy.owner.id
-    precedence = 1
-  }]
+  # Owner (人のログイン) の後ろに、アプリごとのサービストークンのポリシーを並べる。
+  policies = concat(
+    [{
+      id         = cloudflare_zero_trust_access_policy.owner.id
+      precedence = 1
+    }],
+    [for i, id in try(each.value.service_policies, []) : {
+      id         = id
+      precedence = i + 2
+    }],
+  )
 
   # 指定したアプリだけ。無ければ Access は OAuth を受けない。
   oauth_configuration = try(each.value.oauth_configuration, null)
