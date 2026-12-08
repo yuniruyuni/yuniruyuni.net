@@ -64,6 +64,48 @@ resource "cloudflare_zero_trust_access_policy" "stencil_calendar_updater" {
 # =============================================================================
 
 locals {
+  # Managed OAuth。アプリの /mcp (リモートの MCP サーバー) に、claude.ai などの
+  # MCP クライアントが OAuth で入れるようにする。Access が OAuth の認可サーバーに
+  # なり、アプリには今までと同じ Cf-Access-Jwt-Assertion が届く (aud も同じ)。
+  # ポリシー (Owner) はブラウザーのログインと同じ物が掛かる。
+  #
+  # 有効にすると、未認証のブラウザーでない要求への応答が 302 から 401 に変わる。
+  # CLI が使う `cloudflared access login` / `access token` に響かないかは、
+  # 適用の後で確かめる (響くなら CLI はサービストークンで使う)。
+  mcp_oauth_configuration = {
+    enabled = true
+    dynamic_client_registration = {
+      enabled = true
+      # Claude Code などの手元のクライアントは、loopback の空きポートに戻る。
+      allow_any_on_localhost = true
+      allow_any_on_loopback  = true
+      # ホスト型のクライアントの戻り先。ここに無い先には登録させない。
+      allowed_uris = [
+        "https://claude.ai/api/mcp/auth_callback",
+        "https://claude.com/api/mcp/auth_callback",
+        "https://chatgpt.com/connector_platform_oauth_redirect",
+        "https://chatgpt.com/connector/oauth/*",
+        # Meta AI (agent.meta.ai) のコネクタ。
+        "https://agent.meta.ai/api/hatch/oauth/callback",
+        # Gemini (Web) のカスタムコネクタ。戻り先は利用者ごとに決まる。
+        # Gemini は登録の時に複数の戻り先 (3 つのホスト × /r/ と /a/) をまとめて送り、
+        # Access は 1 つでも許可に無ければ登録ごと拒む。ホストを /* で開けると、ほかの
+        # 利用者のコネクタも登録できてしまうので、この利用者の物だけを並べる。
+        "https://oauth-redirect.googleusercontent.com/r/user_bound_custom-mcp-5ca96b367d9a7398f2abc592",
+        "https://oauth-redirect.googleusercontent.com/a/user_bound_custom-mcp-5ca96b367d9a7398f2abc592",
+        "https://oauth-redirect-sandbox.googleusercontent.com/r/user_bound_custom-mcp-5ca96b367d9a7398f2abc592",
+        "https://oauth-redirect-sandbox.googleusercontent.com/a/user_bound_custom-mcp-5ca96b367d9a7398f2abc592",
+        "https://oauth-redirect-test.googleusercontent.com/r/user_bound_custom-mcp-5ca96b367d9a7398f2abc592",
+        "https://oauth-redirect-test.googleusercontent.com/a/user_bound_custom-mcp-5ca96b367d9a7398f2abc592",
+      ]
+    }
+    grant = {
+      # トークンは短く、更新のたびに Access がポリシーを見直す。
+      access_token_lifetime = "15m"
+      session_duration      = "168h"
+    }
+  }
+
   access_applications = {
     yuniview = {
       name   = "yuniview"
@@ -73,47 +115,7 @@ locals {
       name   = "shelf"
       domain = "shelf.${var.zone_name}"
 
-      # Managed OAuth。shelf の /mcp (リモートの MCP サーバー) に、claude.ai などの
-      # MCP クライアントが OAuth で入れるようにする。Access が OAuth の認可サーバーに
-      # なり、shelf には今までと同じ Cf-Access-Jwt-Assertion が届く (aud も同じ)。
-      # ポリシー (Owner) はブラウザーのログインと同じ物が掛かる。
-      #
-      # 有効にすると、未認証のブラウザーでない要求への応答が 302 から 401 に変わる。
-      # shelf の CLI が使う `cloudflared access login` / `access token` に響かないかは、
-      # 適用の後で確かめる (響くなら CLI はサービストークンで使う)。
-      oauth_configuration = {
-        enabled = true
-        dynamic_client_registration = {
-          enabled = true
-          # Claude Code などの手元のクライアントは、loopback の空きポートに戻る。
-          allow_any_on_localhost = true
-          allow_any_on_loopback  = true
-          # ホスト型のクライアントの戻り先。ここに無い先には登録させない。
-          allowed_uris = [
-            "https://claude.ai/api/mcp/auth_callback",
-            "https://claude.com/api/mcp/auth_callback",
-            "https://chatgpt.com/connector_platform_oauth_redirect",
-            "https://chatgpt.com/connector/oauth/*",
-            # Meta AI (agent.meta.ai) のコネクタ。
-            "https://agent.meta.ai/api/hatch/oauth/callback",
-            # Gemini (Web) のカスタムコネクタ。戻り先は利用者ごとに決まる。
-            # Gemini は登録の時に複数の戻り先 (3 つのホスト × /r/ と /a/) をまとめて送り、
-            # Access は 1 つでも許可に無ければ登録ごと拒む。ホストを /* で開けると、ほかの
-            # 利用者のコネクタも登録できてしまうので、この利用者の物だけを並べる。
-            "https://oauth-redirect.googleusercontent.com/r/user_bound_custom-mcp-5ca96b367d9a7398f2abc592",
-            "https://oauth-redirect.googleusercontent.com/a/user_bound_custom-mcp-5ca96b367d9a7398f2abc592",
-            "https://oauth-redirect-sandbox.googleusercontent.com/r/user_bound_custom-mcp-5ca96b367d9a7398f2abc592",
-            "https://oauth-redirect-sandbox.googleusercontent.com/a/user_bound_custom-mcp-5ca96b367d9a7398f2abc592",
-            "https://oauth-redirect-test.googleusercontent.com/r/user_bound_custom-mcp-5ca96b367d9a7398f2abc592",
-            "https://oauth-redirect-test.googleusercontent.com/a/user_bound_custom-mcp-5ca96b367d9a7398f2abc592",
-          ]
-        }
-        grant = {
-          # トークンは短く、更新のたびに Access がポリシーを見直す。
-          access_token_lifetime = "15m"
-          session_duration      = "168h"
-        }
-      }
+      oauth_configuration = local.mcp_oauth_configuration
     }
     stencil = {
       name   = "stencil"
@@ -124,6 +126,9 @@ locals {
       # 通し、通した物にもレンダリングの入口 (POST /api/templates/:id/render) しか
       # 呼ばせない。
       service_policy = "stencil_calendar_updater"
+
+      # /mcp (リモートの MCP)。shelf と同じ。
+      oauth_configuration = local.mcp_oauth_configuration
     }
   }
 }
