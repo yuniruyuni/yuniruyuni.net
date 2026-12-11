@@ -97,6 +97,9 @@ locals {
         "https://oauth-redirect-sandbox.googleusercontent.com/a/user_bound_custom-mcp-5ca96b367d9a7398f2abc592",
         "https://oauth-redirect-test.googleusercontent.com/r/user_bound_custom-mcp-5ca96b367d9a7398f2abc592",
         "https://oauth-redirect-test.googleusercontent.com/a/user_bound_custom-mcp-5ca96b367d9a7398f2abc592",
+        # Google Antigravity (CLI / App / IDE と Remote Agents)。
+        "https://antigravity.google/oauth-callback",
+        "https://antigravity.google.com/oauth/callback",
       ]
     }
     grant = {
