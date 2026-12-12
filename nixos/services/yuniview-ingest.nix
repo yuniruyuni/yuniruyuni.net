@@ -2,6 +2,10 @@
 # containing this socket; the two backends expose the ingestion-only listener.
 { pkgs, ... }:
 let
+  fleet = pkgs.writeShellScript "yuniview-fleet" ''
+    export PATH=/run/wrappers/bin:/run/current-system/sw/bin
+    exec ${pkgs.python3}/bin/python3 -I ${./yuniview-fleet.py} "$@"
+  '';
   configFile = pkgs.writeText "yuniview-ingest.cfg" ''
     defaults
       mode http
@@ -25,6 +29,49 @@ let
 in {
   environment.etc."containers/systemd/users/6007/yuniview-blue.container.d/ingest.conf" = dropin 18271;
   environment.etc."containers/systemd/users/6007/yuniview-green.container.d/ingest.conf" = dropin 18272;
+
+  # Keep host-specific integration here; neither yunirun nor app deployments
+  # need to know the collector schema or wait for its database.
+  environment.etc."yuniview/fleet.json".text = builtins.toJSON {
+    exclude = [ ];
+    # Only apps already emitting daily usage marks need a usage socket.
+    usage = {
+      costume = "browser";
+      fighter = "browser";
+      lom = "browser";
+      template = "browser";
+      web = "browser";
+      post = "account";
+      tags = "account";
+      yuniview = "account";
+    };
+  };
+  environment.etc."yuniview/job".source = pkgs.writeShellScript "yuniview-job" ''
+    export PATH=/run/current-system/sw/bin
+    exec ${pkgs.python3}/bin/python3 -I ${./yuniview-job.py} "$@"
+  '';
+  environment.etc."yunirun/check-monitoring".source = pkgs.writeShellScript "check-monitoring" ''
+    exec ${fleet} check "$@"
+  '';
+  systemd.services.yunirun-converge.serviceConfig.ExecStartPost =
+    "-${pkgs.systemd}/bin/systemctl --no-block start yuniview-fleet.service";
+  systemd.services.yuniview-fleet = {
+    description = "Reconcile yuniview sources and collect scheduled runs";
+    after = [ "yunirun-converge.service" "yuniview-ingest.service" ];
+    serviceConfig = {
+      Type = "oneshot";
+      ExecStart = "${fleet} sync";
+      TimeoutStartSec = "4min";
+    };
+  };
+  systemd.timers.yuniview-fleet = {
+    wantedBy = [ "timers.target" ];
+    timerConfig = {
+      OnBootSec = "2min";
+      OnUnitInactiveSec = "2min";
+      AccuracySec = "10s";
+    };
+  };
 
   systemd.services.yuniview-ingest = {
     description = "yuniview agent ingestion socket";

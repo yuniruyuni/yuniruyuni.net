@@ -149,6 +149,15 @@ OIDC で発行した短命証明書で接続できます。
 `openssh.authorizedKeys.keys` に追加します。これは opkssh を壊したときの
 復旧経路も兼ねるので、最低 1 本は必ず残してください。
 
+## yuniview の監視対象
+
+`services/yuniview-ingest.nix` は yunirun-converge の後に非同期で yuniview-fleet を起動し、終了から約2分ごとにも再試行する。新規アプリは原則自動登録。監視しないアプリは同ファイルの exclude に指定する。usage は日次集計を実装したアプリだけ。新しいホストを作るときは yuniview の DB・取り込み口と `/var/lib/yuniview-sidecars/bin/{agent,start-agent}`（yuniview リポジトリの Go agent と deploy/yunirun/start-agent）が必要。
+
+- アプリの宣言・割当・app.json の server / singleton / scheduled から対象を決める。設定欠損時は既存登録を消さず、アプリ単位でエラーを報告する。宣言から外したアプリや不要になった系・ジョブの管理対象の資格を失効させる。過去のデータは保持する。
+- 常駐アプリは稼働中の系に agent を付け、リソースとログを収集。監視設定のためだけにアプリは再起動しない。既に起動している場合、OTLP マウントと環境変数は次の通常デプロイで有効になる。トレースにはアプリ側の計装も必要。
+- 定期ジョブは終了時にアプリユーザーで記録し、次の同期で配送する。初回は systemd に残る直近の実行も対象。実行 ID ごとに再送を重複排除する。時刻は実行終了時点。job.last_run / job.last_success は Unix 秒、job.duration は秒、job.memory_peak はバイト（取得時のみ）、job.success は 1/0、job.exit_status は systemd の ExecMainStatus。ログは journald に残る末尾256行、各4096文字まで。確認時は対象の実行時刻を含む範囲に広げる。
+- 確認：`sudo yunirun doctor`（個別は `--app shelf`）、`journalctl -u yuniview-fleet`。登録情報、unit、timer と各系の直近5分のリソース受信を検査する。手動再同期は `sudo systemctl start yuniview-fleet`。収集 DB が止まってもアプリのデプロイは待たない。
+
 ## トラブルシューティング
 
 ### cloudflared が起動しない
