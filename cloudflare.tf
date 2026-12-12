@@ -124,7 +124,7 @@ resource "cloudflare_zero_trust_tunnel_cloudflared_config" "main" {
         }
       },
       # StreamerSchedule。本人専用。アプリ側でも JWT と本人メールを検証する。
-      # TODO: yunirun への登録後、HAProxy の schedule_in と照合してからマージ。
+      # VPS の HAProxy で schedule_in の割り当て (127.0.0.1:8350) を確認済み。
       {
         hostname = "schedule.${var.zone_name}"
         service  = "http://127.0.0.1:8350"
