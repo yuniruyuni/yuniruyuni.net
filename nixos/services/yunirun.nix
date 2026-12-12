@@ -151,6 +151,11 @@
         repo = "yuniruyuni/discord-translator";
         principal = "repo:yuniruyuni@85034901/discord-translator@1483369538:ref:refs/heads/main";
       };
+      # StreamerSchedule。本人用の配信予約画面と、直近7日分を照合する定期処理。
+      schedule = {
+        repo = "yuniruyuni/StreamerSchedule";
+        principal = "repo:yuniruyuni@85034901/StreamerSchedule@1493902858:ref:refs/heads/main";
+      };
       # stencil。テンプレートに値を差し込んで画像を生成する。
       # 旧名 image-templater (アプリ名にハイフンは使えないので改名した)。
       stencil = {
