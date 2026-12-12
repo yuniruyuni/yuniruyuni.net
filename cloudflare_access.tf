@@ -113,6 +113,8 @@ locals {
     yuniview = {
       name   = "yuniview"
       domain = "yuniview.${var.zone_name}"
+
+      oauth_configuration = local.mcp_oauth_configuration
     }
     shelf = {
       name   = "shelf"
