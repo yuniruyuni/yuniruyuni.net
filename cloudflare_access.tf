@@ -122,6 +122,11 @@ locals {
 
       oauth_configuration = local.mcp_oauth_configuration
     }
+    # 配信予約は本人の Google ログインのみ。同期処理は HTTP を経由しない。
+    schedule = {
+      name   = "schedule"
+      domain = "schedule.${var.zone_name}"
+    }
     stencil = {
       name   = "stencil"
       domain = "stencil.${var.zone_name}"

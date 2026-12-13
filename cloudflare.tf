@@ -24,6 +24,7 @@ locals {
     # VPS Tunnel (CNAME to main tunnel)
     yuniview = { name = "yuniview.${var.zone_name}", type = "CNAME", target = "tunnel_main", proxied = true }
     shelf    = { name = "shelf.${var.zone_name}", type = "CNAME", target = "tunnel_main", proxied = true }
+    schedule = { name = "schedule.${var.zone_name}", type = "CNAME", target = "tunnel_main", proxied = true }
     stencil  = { name = "stencil.${var.zone_name}", type = "CNAME", target = "tunnel_main", proxied = true }
 
     # SSH via VPS Tunnel (proxied through Cloudflare for Zero Trust access)
@@ -119,6 +120,19 @@ resource "cloudflare_zero_trust_tunnel_cloudflared_config" "main" {
             required  = true
             team_name = "yuniruyuni"
             aud_tag   = [cloudflare_zero_trust_access_application.apps["stencil"].aud]
+          }
+        }
+      },
+      # StreamerSchedule。本人専用。アプリ側でも JWT と本人メールを検証する。
+      # VPS の HAProxy で schedule_in の割り当て (127.0.0.1:8350) を確認済み。
+      {
+        hostname = "schedule.${var.zone_name}"
+        service  = "http://127.0.0.1:8350"
+        origin_request = {
+          access = {
+            required  = true
+            team_name = "yuniruyuni"
+            aud_tag   = [cloudflare_zero_trust_access_application.apps["schedule"].aud]
           }
         }
       },
