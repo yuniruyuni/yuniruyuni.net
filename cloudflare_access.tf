@@ -126,6 +126,8 @@ locals {
     schedule = {
       name   = "schedule"
       domain = "schedule.${var.zone_name}"
+
+      oauth_configuration = local.mcp_oauth_configuration
     }
     stencil = {
       name   = "stencil"
