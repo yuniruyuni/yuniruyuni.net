@@ -36,42 +36,6 @@ data "cloudflare_zero_trust_tunnel_cloudflared" "wsl" {
 # the origin IPs of its active connections in public plan comments and would
 # give this module control over the lifetime of the existing SSH tunnel.
 
-# Do not mint a credential in Terraform: the secret would enter state.
-# Owner creates this dedicated token directly in Access and stores it in Muse's vault.
-locals {
-  muse_token_name = "Muse Pi Bridge"
-  muse_tokens     = [for t in data.cloudflare_zero_trust_access_service_tokens.muse.result : t if t.name == local.muse_token_name && t.enabled == true]
-}
-
-data "cloudflare_zero_trust_access_service_tokens" "muse" {
-  account_id = var.cloudflare_account_id
-  name       = local.muse_token_name
-  max_items  = 2
-}
-
-resource "cloudflare_zero_trust_access_policy" "muse" {
-  account_id = var.cloudflare_account_id
-  name       = "Muse Pi Bridge (service token only)"
-  decision   = "non_identity"
-  include    = [{ service_token = { token_id = one(local.muse_tokens).id } }]
-  lifecycle {
-    precondition {
-      condition     = length(local.muse_tokens) == 1
-      error_message = "Exactly one enabled dedicated service token named Muse Pi Bridge is required."
-    }
-  }
-}
-
-# No browser Owner policy, OAuth, wildcard path or bypass on this application.
-resource "cloudflare_zero_trust_access_application" "muse" {
-  zone_id          = data.cloudflare_zone.main.zone_id
-  name             = "Muse Pi Bridge"
-  domain           = local.bridge_host
-  type             = "self_hosted"
-  session_duration = "15m"
-  policies         = [{ id = cloudflare_zero_trust_access_policy.muse.id, precedence = 1 }]
-}
-
 # Tunnel configuration is a full replacement in the Cloudflare API. Reject
 # unrecognised changes at both plan and apply, rather than dropping a route.
 data "cloudflare_zero_trust_tunnel_cloudflared_config" "wsl_before" {
@@ -104,7 +68,7 @@ resource "cloudflare_zero_trust_tunnel_cloudflared_config" "wsl" {
           access = {
             required  = true
             team_name = "yuniruyuni"
-            aud_tag   = [cloudflare_zero_trust_access_application.muse.aud]
+            aud_tag   = [cloudflare_zero_trust_access_application.apps["pi-bridge"].aud]
           }
         }
       },
