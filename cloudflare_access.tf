@@ -110,6 +110,12 @@ locals {
   }
 
   access_applications = {
+    # WSL Pi Bridge: same Google Owner policy as Shelf, no service credentials.
+    pi-bridge = {
+      name                = "Muse Pi Bridge"
+      domain              = local.bridge_host
+      oauth_configuration = local.mcp_oauth_configuration
+    }
     yuniview = {
       name   = "yuniview"
       domain = "yuniview.${var.zone_name}"
