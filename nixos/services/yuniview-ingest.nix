@@ -24,6 +24,9 @@ let
     text = ''
       [Container]
       PublishPort=127.0.0.1:${toString port}:3001
+      # Forward host loopback alert-relay (8290) into the container loopback for monitor webhooks.
+      Network=pasta:-T,8290
+      Environment=MONITOR_WEBHOOK_URL=http://127.0.0.1:8290/webhook/yuniview
     '';
   };
 in {
