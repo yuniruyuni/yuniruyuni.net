@@ -59,6 +59,30 @@ resource "cloudflare_zero_trust_access_policy" "stencil_calendar_updater" {
   }]
 }
 
+# StackChan (自宅 LAN の MCP ゲートウェイ経由) が shelf と pi-bridge の /mcp を
+# 呼ぶための専用サービストークン。
+#
+# 期限を付けない。漏れても止めるにはこの resource を作り直す (taint) か、
+# shelf の CF_ACCESS_SERVICE_TOKENS と pi-bridge の service_token_sha256s から
+# Client ID を外す。
+resource "cloudflare_zero_trust_access_service_token" "stackchan" {
+  account_id = var.cloudflare_account_id
+  name       = "stackchan: shelf & pi-bridge"
+  duration   = "forever"
+}
+
+resource "cloudflare_zero_trust_access_policy" "stackchan" {
+  account_id = var.cloudflare_account_id
+  name       = "stackchan: shelf & pi-bridge (service token)"
+  decision   = "non_identity"
+
+  include = [{
+    service_token = {
+      token_id = cloudflare_zero_trust_access_service_token.stackchan.id
+    }
+  }]
+}
+
 # =============================================================================
 # Zero Trust Access - Applications
 # =============================================================================
@@ -110,10 +134,12 @@ locals {
   }
 
   access_applications = {
-    # WSL Pi Bridge: same Google Owner policy as Shelf, no service credentials.
+    # WSL Pi Bridge: Google Owner login + StackChan service token (allowed only
+    # when its Client ID SHA256 is registered in pi-bridge's service_token_sha256s).
     pi-bridge = {
       name                = "Muse Pi Bridge"
       domain              = local.bridge_host
+      service_policy      = "stackchan"
       oauth_configuration = local.mcp_oauth_configuration
     }
     yuniview = {
@@ -125,6 +151,10 @@ locals {
     shelf = {
       name   = "shelf"
       domain = "shelf.${var.zone_name}"
+
+      # StackChan が shelf の tasks/db を /mcp 経由で扱うためのサービストークン。
+      # shelf 側は CF_ACCESS_SERVICE_TOKENS に Client ID を載せた物だけを通す。
+      service_policy = "stackchan"
 
       oauth_configuration = local.mcp_oauth_configuration
     }
@@ -176,6 +206,10 @@ resource "cloudflare_zero_trust_access_application" "apps" {
     }],
     try(each.value.service_policy, "") == "stencil_calendar_updater" ? [{
       id         = cloudflare_zero_trust_access_policy.stencil_calendar_updater.id
+      precedence = 2
+    }] : [],
+    try(each.value.service_policy, "") == "stackchan" ? [{
+      id         = cloudflare_zero_trust_access_policy.stackchan.id
       precedence = 2
     }] : [],
   )
