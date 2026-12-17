@@ -36,6 +36,18 @@ output "stencil_calendar_updater_client_secret" {
   sensitive   = true
 }
 
+output "stackchan_client_id" {
+  description = "Client ID of the StackChan service token (shelf の CF_ACCESS_SERVICE_TOKENS、pi-bridge の service_token_sha256s、WSL MCP ゲートウェイの CF-Access-Client-Id)"
+  value       = cloudflare_zero_trust_access_service_token.stackchan.client_id
+  sensitive   = true
+}
+
+output "stackchan_client_secret" {
+  description = "Client Secret of the StackChan service token (WSL MCP ゲートウェイの CF-Access-Client-Secret)"
+  value       = cloudflare_zero_trust_access_service_token.stackchan.client_secret
+  sensitive   = true
+}
+
 # =============================================================================
 # CI (terraform-itself) Outputs — values to register in GitHub secrets
 # =============================================================================
