@@ -59,12 +59,11 @@ resource "cloudflare_zero_trust_access_policy" "stencil_calendar_updater" {
   }]
 }
 
-# StackChan (自宅 LAN の MCP ゲートウェイ経由) が shelf と pi-bridge の /mcp を
+# StackChan (自宅 LAN の MCP ゲートウェイ経由) が shelf の /mcp を
 # 呼ぶための専用サービストークン。
 #
 # 期限を付けない。漏れても止めるにはこの resource を作り直す (taint) か、
-# shelf の CF_ACCESS_SERVICE_TOKENS と pi-bridge の service_token_sha256s から
-# Client ID を外す。
+# shelf の CF_ACCESS_SERVICE_TOKENS から Client ID を外す。
 resource "cloudflare_zero_trust_access_service_token" "stackchan" {
   account_id = var.cloudflare_account_id
   name       = "stackchan: shelf & pi-bridge"
@@ -165,12 +164,10 @@ locals {
   }
 
   access_applications = {
-    # WSL Pi Bridge: Google Owner login + StackChan service token (allowed only
-    # when its Client ID SHA256 is registered in pi-bridge's service_token_sha256s).
+    # WSL Pi Bridge: same Google Owner policy as Shelf, no service credentials.
     pi-bridge = {
       name                = "Muse Pi Bridge"
       domain              = local.bridge_host
-      service_policies    = ["stackchan"]
       oauth_configuration = local.mcp_oauth_configuration
     }
     yuniview = {
