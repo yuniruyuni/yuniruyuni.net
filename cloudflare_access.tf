@@ -83,6 +83,37 @@ resource "cloudflare_zero_trust_access_policy" "stackchan" {
   }]
 }
 
+# TASK-222: pi-bridge が shelf のタスクイベントを取得するための既存サービストークン。
+# トークン本体は Cloudflare 側で作成済みのため読み取り専用で参照し、
+# Client ID の SHA-256 で対象を固定する。
+data "cloudflare_zero_trust_access_service_token" "pi_bridge_task_events" {
+  account_id = var.cloudflare_account_id
+  filter = {
+    name = "pi-bridge-task-events"
+  }
+  lifecycle {
+    postcondition {
+      condition = (
+        self.name == "pi-bridge-task-events" &&
+        sha256(self.client_id) == "d26f4771c59e3c2dcd4c1193f9dbc9e93dae075daa63e24de94795cefd43957a"
+      )
+      error_message = "Expected existing Cloudflare Access service token pi-bridge-task-events."
+    }
+  }
+}
+
+resource "cloudflare_zero_trust_access_policy" "pi_bridge_task_events" {
+  account_id = var.cloudflare_account_id
+  name       = "pi-bridge-task-events (service token)"
+  decision   = "non_identity"
+
+  include = [{
+    service_token = {
+      token_id = data.cloudflare_zero_trust_access_service_token.pi_bridge_task_events.id
+    }
+  }]
+}
+
 # =============================================================================
 # Zero Trust Access - Applications
 # =============================================================================
@@ -139,7 +170,7 @@ locals {
     pi-bridge = {
       name                = "Muse Pi Bridge"
       domain              = local.bridge_host
-      service_policy      = "stackchan"
+      service_policies    = ["stackchan"]
       oauth_configuration = local.mcp_oauth_configuration
     }
     yuniview = {
@@ -152,9 +183,10 @@ locals {
       name   = "shelf"
       domain = "shelf.${var.zone_name}"
 
-      # StackChan が shelf の tasks/db を /mcp 経由で扱うためのサービストークン。
+      # StackChan が shelf の tasks/db を /mcp 経由で扱うためのサービストークンと、
+      # pi-bridge がタスクイベントを取得するためのサービストークン。
       # shelf 側は CF_ACCESS_SERVICE_TOKENS に Client ID を載せた物だけを通す。
-      service_policy = "stackchan"
+      service_policies = ["stackchan", "pi_bridge_task_events"]
 
       oauth_configuration = local.mcp_oauth_configuration
     }
@@ -173,7 +205,7 @@ locals {
       # stencil の側は、トークンの Client ID を CF_ACCESS_SERVICE_TOKENS に載せた物だけ
       # 通し、通した物にもレンダリングの入口 (POST /api/templates/:id/render) しか
       # 呼ばせない。
-      service_policy = "stencil_calendar_updater"
+      service_policies = ["stencil_calendar_updater"]
 
       # /mcp (リモートの MCP)。shelf と同じ。
       oauth_configuration = local.mcp_oauth_configuration
@@ -204,13 +236,17 @@ resource "cloudflare_zero_trust_access_application" "apps" {
       id         = cloudflare_zero_trust_access_policy.owner.id
       precedence = 1
     }],
-    try(each.value.service_policy, "") == "stencil_calendar_updater" ? [{
+    contains(try(each.value.service_policies, []), "stencil_calendar_updater") ? [{
       id         = cloudflare_zero_trust_access_policy.stencil_calendar_updater.id
       precedence = 2
     }] : [],
-    try(each.value.service_policy, "") == "stackchan" ? [{
+    contains(try(each.value.service_policies, []), "stackchan") ? [{
       id         = cloudflare_zero_trust_access_policy.stackchan.id
       precedence = 2
+    }] : [],
+    contains(try(each.value.service_policies, []), "pi_bridge_task_events") ? [{
+      id         = cloudflare_zero_trust_access_policy.pi_bridge_task_events.id
+      precedence = 3
     }] : [],
   )
 
